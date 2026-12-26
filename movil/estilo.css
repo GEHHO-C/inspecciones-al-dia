@@ -1,0 +1,49 @@
+:root{color-scheme:light;--azul:#24303e;--naranja:#f58220;--borde:#b9c0c8;--suave:#4c5866}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none !important}
+body{margin:0;background:#f4f5f6;color:var(--azul);font:16px/1.5 system-ui,-apple-system,Roboto,"Segoe UI",sans-serif;overflow-wrap:anywhere}
+header{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:12px;
+  background:var(--azul);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 16px 10px}
+header img{height:38px}
+#red{font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px}
+#red::before{content:"";width:10px;height:10px;border-radius:50%;background:#5fd38d}
+#red.sin::before{background:#fff;outline:2px solid #fff;outline-offset:2px;background:var(--azul)}
+main{max-width:620px;margin:0 auto;padding:20px 16px calc(48px + env(safe-area-inset-bottom));display:grid;gap:14px}
+h1,h2,h3,p,ul{margin:0}
+h1{font-size:26px;line-height:1.2}h2{font-size:20px;line-height:1.25;margin-top:10px}
+.suave{color:var(--suave);font-size:15px}
+.tarjeta{background:#fff;border:1px solid var(--borde);border-radius:10px;padding:16px;display:grid;gap:12px}
+button,.boton{font:inherit;color:inherit;display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;padding:8px 14px;
+  background:#fff;border:1px solid var(--borde);border-radius:8px;cursor:pointer;text-align:center}
+button.principal{background:var(--naranja);border-color:var(--naranja);font-weight:700}
+button:disabled{background:#e3e6e9;border-color:#e3e6e9;color:#5d6873;font-weight:400;cursor:default}
+button:focus-visible,input:focus-visible,textarea:focus-visible,.boton:focus-within{outline:3px solid #7a93b0;outline-offset:1px}
+label.campo{display:grid;gap:6px;font-size:15px}
+input,textarea{font:inherit;color:inherit;width:100%;min-height:48px;padding:10px 12px;border:1px solid var(--borde);border-radius:8px;background:#fff}
+.boton input{position:absolute;width:1px;height:1px;min-height:0;opacity:0;padding:0}
+.dos{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.opciones{display:grid;grid-template-columns:1fr 1fr}
+.opciones button:first-child{border-radius:8px 0 0 8px;border-right:0}.opciones button:last-child{border-radius:0 8px 8px 0}
+.opciones button[aria-checked=true]{color:#fff;font-weight:700}
+.opciones button[aria-checked=true]:first-child{background:#1a7340;border-color:#1a7340}
+.opciones button[aria-checked=true]:last-child{background:#c0271a;border-color:#c0271a}
+.tarjeta>div:empty,main>div:empty{display:none}
+.marca{justify-self:start;display:inline-block;font-size:14px;font-weight:700;padding:3px 14px;border-radius:99px}
+.verde{background:#1a7340;color:#fff}.amarillo{background:#ffde21;color:var(--azul)}.rojo{background:#c0271a;color:#fff}
+.gris{background:#dfe3e7;color:var(--azul)}.azul{background:#cfe0f3;color:#173f6b}
+.aviso{padding:14px 16px;border-radius:8px;background:#fff6d6;color:#4d3800}
+.aviso.error{background:#fdeceb;color:#8a1f14}.aviso.bien{background:#e5f5ea;color:#12502d}.aviso.info{background:#e4eef9;color:#173f6b}
+.aviso ul{padding-left:20px;margin-top:6px}
+.avance{background:var(--azul);color:#fff;border-radius:12px;padding:16px 20px 20px}
+.avance b{display:block;font-size:52px;line-height:1.1}
+.avance .barra{height:12px;border-radius:6px;background:#53606f;margin:10px 0 12px;overflow:hidden}
+.avance .barra i{display:block;height:100%;background:#fff}
+.avance div:last-child{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.foto{width:100%;border-radius:8px;display:block}
+body.ingreso{min-height:100vh;background:var(--azul)}
+body.ingreso::before{content:"";position:fixed;inset:0;z-index:-1;
+  background:linear-gradient(rgba(36,48,62,.7),rgba(36,48,62,.55) 45%,rgba(36,48,62,.88)),url(fondo.webp) 45% 50%/cover}
+body.ingreso header img{visibility:hidden}body.ingreso header{background:none}
+body.ingreso main{padding-top:24px;max-width:480px}
+body.ingreso h1,body.ingreso>main>.suave{color:#fff}
+body.ingreso .logo{width:230px}

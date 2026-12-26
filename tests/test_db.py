@@ -6,7 +6,8 @@ from core import db, reglas
 from core.auth import hash_pin, verificar_pin
 
 TABLAS = {"empresas", "inspectores", "administradores", "plantillas", "tareas", "equipos", "inspecciones",
-          "resultados", "evidencias", "ingresos", "parametros", "ots", "pedidos"}
+          "resultados", "evidencias", "ingresos", "parametros", "ots", "pedidos",
+          "envios_movil", "sesiones_movil"}
 
 
 def contar(eng, tabla):
@@ -14,7 +15,7 @@ def contar(eng, tabla):
         return c.execute(select(func.count()).select_from(tabla)).scalar()
 
 
-def test_crea_las_13_tablas(eng):
+def test_crea_las_15_tablas(eng):
     assert set(inspect(eng).get_table_names()) == TABLAS
 
 

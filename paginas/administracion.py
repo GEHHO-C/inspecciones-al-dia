@@ -334,7 +334,48 @@ def checklists():
                       "descripcion": T("Descripción", required=True, width="large")})
 
 
+MOTIVOS = {"Repetido": "Otra persona ya había enviado esta OT.",
+           "No disponible": "La OT cambió de equipo o de empresa, o se anuló, antes de que el celular tuviera internet.",
+           "Borrador": "Estaba en curso con internet cuando un celular envió la inspección terminada de la misma OT."}
+
+
+def por_revisar():
+    """Registros de los celulares que no reemplazaron nada y esperan que alguien los vea."""
+    df = adm.por_revisar()
+    if df.empty:
+        return
+    with st.expander(f"Registros de celulares por revisar ({len(df)})", icon=":material/rule:"):
+        st.caption("No cuentan en el avance ni en los resultados. Compáralos con la inspección registrada de su OT.")
+        f = df.iloc[st.selectbox("Registro", range(len(df)), key="por_revisar", format_func=lambda i: " · ".join(
+            filter(None, [vista.ot(df["contenido"][i].get("ot")), df["contenido"][i].get("codigo"), df["inspector"][i],
+                          f"{df['recibido'][i]:%d/%m/%Y %H:%M}"])))]
+        d = f["contenido"]
+        st.info(MOTIVOS.get(f["estado"], f["estado"]))
+        medidas = [f"{t}: {d[k]:g}" for k, t in (("horometro", "Horómetro (h)"), ("kilometraje", "Kilometraje (km)"))
+                   if d.get(k) is not None]
+        if medidas:
+            st.caption(" · ".join(medidas))
+        st.dataframe(pd.DataFrame(d["tareas"]), hide_index=True, width="stretch",
+                     column_order=["orden", "descripcion", "resultado", "comentario"],
+                     column_config={"orden": "Orden", "descripcion": "Tarea", "resultado": "Resultado", "comentario": "Comentario"})
+        if d["pedidos"]:
+            st.dataframe(pd.DataFrame(d["pedidos"]), hide_index=True, width="stretch",
+                         column_order=["codigo", "material", "cantidad"], column_config=PEDIDO_COLUMNAS)
+        de = {t["tarea_id"]: t["descripcion"] for t in d["tareas"]}
+        for x in d["fotos"]:
+            titulo = f"Disconforme: {de.get(x['tarea_id'], '')}" if x["tarea_id"] else "Foto de prueba"
+            imagen = almacen.mostrar(x["ruta"])
+            if imagen:
+                st.image(imagen, caption=titulo, width=480)
+            else:
+                st.warning(f"No se pudo mostrar: {titulo}")
+        if admin["rol"] == auth.ADMINISTRADOR and st.button("Marcar como revisado"):
+            adm.marcar_revisado(f["id"])
+            avisar("Registro marcado como revisado.")
+
+
 def resultados():
+    por_revisar()
     df = adm.realizadas()
     if df.empty:
         st.info("Todavía no hay inspecciones realizadas.")

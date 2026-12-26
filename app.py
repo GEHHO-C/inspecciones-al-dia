@@ -1,7 +1,24 @@
 """Inspecciones al día: inspecciones de equipos desde el celular."""
+import sys
+from pathlib import Path
+
 import streamlit as st
 
-from core import db
+
+def recargar_core():
+    """Si la app se actualiza sin nadie conectado, el servidor lee las páginas nuevas pero conserva en memoria el core
+    anterior. Al cambiar algún archivo de core se descarta todo, para que se vuelva a importar sin reiniciar."""
+    sello = tuple((f.name, f.stat().st_mtime_ns, f.stat().st_size)
+                  for f in sorted((Path(__file__).parent / "core").glob("*.py")))
+    if getattr(sys.modules.get("core"), "SELLO", None) != sello:
+        for m in [m for m in sys.modules if m == "core" or m.startswith("core.")]:
+            sys.modules.pop(m, None)
+        import core
+        core.SELLO = sello
+
+
+recargar_core()
+from core import db  # noqa: E402
 
 st.set_page_config(page_title="Inspecciones al día", page_icon="✅", layout="centered",
                    initial_sidebar_state="collapsed")
@@ -16,7 +33,7 @@ h1{font-size:clamp(1.9rem,7vw,2.75rem) !important}
 .rojo{background:#f8d4d0;color:#8a1f14}.gris{background:#e1e4df;color:#4a534d}.azul{background:#d5e4f5;color:#1c4a7c}
 </style>""", unsafe_allow_html=True)
 
-db.engine()  # crea las tablas la primera vez
+db.engine()  # crea o pone al día las tablas
 
 pagina = st.navigation([
     st.Page("paginas/portada.py", title="Inspecciones al día", default=True),

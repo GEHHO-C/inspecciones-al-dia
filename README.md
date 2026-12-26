@@ -44,6 +44,11 @@ En la base, los modelos son la tabla `plantillas`.
 Las columnas opcionales que no vengan en el archivo conservan el valor que ya tenían.
 Si una fila tiene un error, no se guarda ninguna y se indica qué corregir. El DNI va en formato Texto.
 
+### Accesos
+En la pestaña Accesos un administrador agrega a otras personas con su correo. **Administrador** puede todo; **Consulta** solo
+ve y descarga las OT, los resultados y los pedidos. La app crea una clave temporal, que se muestra una vez y se cambia en el
+primer ingreso. Siempre queda al menos un administrador activo. El permiso se comprueba también al guardar.
+
 ## Estructura
 ```
 app.py                navegación y estilos
@@ -54,6 +59,7 @@ core/borrador.py      iniciar, guardar respuestas y fotos, descartar y enviar
 core/fotos.py         fecha, tamaño y texto sobre la foto
 core/almacen.py       bucket de Supabase o carpeta local
 core/administrar.py   tablas editables, cargas desde Excel, programa de OT y resultados
+core/accesos.py       administradores y personas de consulta
 core/vista.py         piezas de pantalla compartidas
 paginas/              portada, bienvenida, checklist, conformidad y administracion
 ```

@@ -3,7 +3,7 @@ import pandas as pd
 import streamlit as st
 
 from core import administrar as adm
-from core import almacen, auth, db, vista
+from core import accesos, almacen, auth, db, vista
 
 ss = st.session_state
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -209,6 +209,21 @@ def ordenes():
     inspecciones_sin_ot()
 
 
+def ver_ordenes():
+    """Las OT para quien solo consulta."""
+    st.caption("Cada OT es la inspección de un equipo. La situación dice quién la está haciendo o quién la envió.")
+    esta = adm.lunes(db.hoy().isoformat())
+    opciones = sorted({esta, *adm.semanas()}, reverse=True)
+    inicio = st.selectbox("Semana que se muestra", [*opciones, None], index=opciones.index(esta),
+                          format_func=lambda x: adm.nombre_semana(x) if x else "Todas")
+    df = adm.tabla_ots(inicio)
+    df["fecha_limite"] = pd.to_datetime(df["fecha_limite"])
+    st.dataframe(df, hide_index=True, width="stretch", column_config=OT_COLUMNAS,
+                 column_order=["ot", "equipo", "situacion", "fecha_limite", "empresa", "unidad", "ubicacion"])
+    st.download_button("Descargar en Excel", lambda: adm.excel_ots(inicio), "ot.xlsx", XLSX, icon=":material/download:",
+                       on_click="ignore", disabled=df.empty)
+
+
 def aviso_faltas(inicio):
     """Lo que impediría hacer las inspecciones de la semana."""
     modelos, empresas = adm.faltas_semana(inicio)
@@ -400,6 +415,61 @@ def pedidos():
     st.dataframe(df, hide_index=True, width="stretch", column_order=list(adm.PEDIDOS), column_config=PEDIDO_COLUMNAS)
 
 
+def con_accesos():
+    st.caption("**Administrador** puede ver y cambiar todo. **Consulta** solo ve y descarga las OT, los resultados y los "
+               "pedidos. Los inspectores no van aquí: ingresan con su DNI.")
+    if ss.get("clave_creada"):
+        nombre, correo, clave = ss["clave_creada"]
+        with st.container(border=True, key="tarjeta_clave"):
+            st.markdown(f"**Clave temporal de {vista.literal(nombre)}**")
+            st.write("Pásale estos datos en privado. La clave no se volverá a mostrar y tendrá que cambiarla al ingresar.")
+            st.code(f"Correo: {correo}\nClave: {clave}", language=None)
+            if st.button("Ya la copié"):
+                del ss["clave_creada"]
+                st.rerun()
+    df = accesos.lista()
+    st.dataframe(df, hide_index=True, width="stretch", column_order=["nombre", "correo", "rol", "activo", "pendiente"],
+                 column_config={"nombre": "Nombre", "correo": "Correo", "rol": "Tipo", "activo": "Activo",
+                                "pendiente": st.column_config.CheckboxColumn("Falta cambiar su clave")})
+    version = ss.get("version", 0)
+    st.subheader("Agregar acceso", anchor=False)
+    with st.form(f"agregar_acceso_{version}"):
+        nombre = st.text_input("Nombre", max_chars=120)
+        correo = st.text_input("Correo", max_chars=120, autocomplete="off")
+        rol = st.radio("Tipo", accesos.ROLES, index=1, horizontal=True)
+        if st.form_submit_button("Agregar", type="primary"):
+            con_clave(lambda: accesos.agregar(nombre, correo, rol), nombre.strip(), correo.strip().lower())
+    st.subheader("Cambiar un acceso", anchor=False)
+    df = df.set_index("id")
+    i = st.selectbox("Persona", df.index, index=None, placeholder="Elige a quién cambiar", key=f"acceso_{version}",
+                     format_func=lambda i: "{nombre} · {correo}".format(**df.loc[i]))
+    if i is None:
+        return
+    f = df.loc[i]
+    rol = st.radio("Tipo", accesos.ROLES, index=accesos.ROLES.index(f["rol"]) if f["rol"] in accesos.ROLES else 1,
+                   horizontal=True, key=f"rol_{i}_{version}")
+    activo = st.toggle("Activo", bool(f["activo"]), key=f"activo_{i}_{version}", help="Desactívalo para que ya no pueda entrar")
+    a, b = st.columns(2)
+    if a.button("Guardar cambios", key="guardar_acceso", type="primary", width="stretch"):
+        try:
+            accesos.cambiar(i, rol, activo)
+            avisar(f"Acceso de {f['nombre']} guardado.")
+        except adm.ConErrores as e:
+            mostrar_errores(e)
+    if i != admin["id"] and b.button("Darle una clave temporal nueva", width="stretch"):
+        con_clave(lambda: accesos.renovar_clave(i), f["nombre"], f["correo"])
+
+
+def con_clave(accion, nombre, correo):
+    """Ejecuta algo que crea una clave temporal y la deja en pantalla."""
+    try:
+        ss["clave_creada"] = (nombre, correo, accion())
+    except adm.ConErrores as e:
+        mostrar_errores(e)
+    else:
+        avisar(f"Acceso de {nombre} listo. Copia su clave temporal.")
+
+
 def parametros():
     p = db.parametros_todos()
     with st.form("parametros"):
@@ -428,11 +498,12 @@ if not admin:
     st.stop()
 st.html("<style>[data-testid='stMainBlockContainer']{max-width:1000px}</style>")
 izq, der = st.columns([3, 1], vertical_alignment="center")
-izq.title("Administración", anchor=False)
+consulta = admin["rol"] != auth.ADMINISTRADOR
+izq.title("Consulta" if consulta else "Administración", anchor=False)
 if der.button("Salir", icon=":material/logout:", width="stretch"):
     auth.salir()
 if auth.usa_clave_inicial(admin):
-    st.warning("Antes de continuar, cambia la clave inicial.")
+    st.warning("Antes de continuar, cambia la clave que te dieron por una tuya.")
     form_clave()
     st.stop()
 with st.container():  # siempre presente: si apareciera y desapareciera, los desplegables de abajo se cerrarían
@@ -441,7 +512,9 @@ with st.container():  # siempre presente: si apareciera y desapareciera, los des
 
 PESTANAS = {"OT de la semana": ordenes, "Inspectores y empresas": personas, "Equipos": equipos,
             "Modelos y checklists": checklists, "Resultados": resultados, "Pedidos": pedidos,
-            "Parámetros": parametros}
+            "Accesos": con_accesos, "Parámetros": parametros}
+if consulta:
+    PESTANAS = {"OT de la semana": ver_ordenes, "Resultados": resultados, "Pedidos": pedidos, "Mi clave": form_clave}
 for pestana, contenido in zip(st.tabs(list(PESTANAS), key="pestana", on_change="rerun"), PESTANAS.values()):
     if pestana.open:  # solo se consulta la pestaña que se ve
         with pestana:

@@ -53,6 +53,8 @@ administradores = Table(
     Column("nombre", String(120), nullable=False),
     Column("correo", String(120), nullable=False, unique=True),
     Column("clave_hash", String(200)),
+    Column("rol", String(20)),  # Administrador o Consulta; cualquier otro valor solo permite consultar
+    Column("clave_temporal", Boolean),  # la creó otro administrador: hay que cambiarla antes de entrar
     _activo(),
     Column("intentos", Integer, default=0),  # ingresos fallidos seguidos
     Column("bloqueado_hasta", DateTime),
@@ -223,7 +225,8 @@ def engine():
 
 
 # Columnas agregadas después de la primera versión (create_all no modifica las tablas que ya existen)
-NUEVAS = {"equipos": ["unidad", "ubicacion"], "inspecciones": ["ot_id", "empresa_id", "iniciada_por"]}
+NUEVAS = {"equipos": ["unidad", "ubicacion"], "inspecciones": ["ot_id", "empresa_id", "iniciada_por"],
+          "administradores": ["rol", "clave_temporal"]}
 
 
 def migrar(eng):
@@ -245,6 +248,8 @@ def migrar(eng):
         if not local:  # una OT no tiene trabajador, y dos pueden coincidir en equipo y fecha
             c.execute(text("ALTER TABLE inspecciones DROP CONSTRAINT IF EXISTS uq_inspecciones"))
             c.execute(text("ALTER TABLE inspecciones ALTER COLUMN inspector_id DROP NOT NULL"))
+        # los que ya existían antes de haber tipos de acceso
+        c.execute(text("UPDATE administradores SET rol = 'Administrador' WHERE rol IS NULL"))
         # las que se asignaron a un trabajador pasan a su empresa
         c.execute(text("UPDATE inspecciones SET empresa_id = (SELECT n.empresa_id FROM inspectores n "
                        "WHERE n.id = inspecciones.inspector_id) WHERE empresa_id IS NULL"))
@@ -338,7 +343,7 @@ def _sembrar_admin(c, prueba):
             return
         correo, clave = "admin@prueba.local", "prueba123"
     c.execute(administradores.insert().values(nombre=nombre, correo=correo.strip().lower(),
-                                              clave_hash=hash_pin(str(clave)), activo=True, intentos=0))
+                                              clave_hash=hash_pin(str(clave)), rol="Administrador", activo=True, intentos=0))
 
 
 def _csv(nombre):

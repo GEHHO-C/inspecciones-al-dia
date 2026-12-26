@@ -19,6 +19,7 @@ DNI_LARGO = "El DNI debe tener 8 dígitos."
 DNI_NO_REGISTRADO = "DNI no registrado. Comunícate con tu administrador."
 CODIGO_NO_COINCIDE = "El DNI o el código de empresa no están registrados. Comunícate con tu administrador."
 DEMASIADOS = "Demasiados intentos. Vuelve a intentarlo en 15 minutos."
+ADMINISTRADOR, CONSULTA = "Administrador", "Consulta"
 CLAVE_INCORRECTA = "Correo o clave incorrectos, o el usuario no está activo."
 
 
@@ -122,18 +123,32 @@ def ingresar_admin(correo: str, clave: str):
         return None, CLAVE_INCORRECTA
 
 
-def administrador():
-    """Administrador activo de la sesión, o None."""
-    if not st.session_state.get("admin_id"):
-        return None
+def id_sesion():
+    return st.session_state.get("admin_id")
+
+
+def _de_la_sesion(c):
     a = db.administradores
-    with db.engine().connect() as c:
-        f = c.execute(select(a).where(a.c.id == st.session_state["admin_id"], a.c.activo)).mappings().first()
+    f = c.execute(select(a).where(a.c.id == id_sesion(), a.c.activo)).mappings().first() if id_sesion() else None
     return dict(f) if f else None
 
 
+def administrador():
+    """Acceso activo de la sesión, sea de administrador o de consulta, o None."""
+    with db.engine().connect() as c:
+        return _de_la_sesion(c)
+
+
+def puede_guardar(c) -> bool:
+    """La sesión es de un administrador. Se vuelve a leer de la base: pudo cambiar con la página abierta."""
+    f = _de_la_sesion(c)
+    return bool(f) and f["rol"] == ADMINISTRADOR and not f["clave_temporal"]
+
+
 def usa_clave_inicial(admin) -> bool:
-    """La clave sigue siendo la de Secrets: hay que cambiarla antes de entrar."""
+    """La clave es la de Secrets o una temporal: hay que cambiarla antes de entrar."""
+    if admin["clave_temporal"]:
+        return True
     inicial = db.secreto("admin", "clave_inicial")
     return bool(inicial) and verificar_pin(str(inicial), admin["clave_hash"])
 
@@ -149,5 +164,5 @@ def cambiar_clave(admin, actual, nueva, repetida):
     if nueva == actual:
         return "La clave nueva debe ser distinta de la actual."
     db.ejecutar(update(db.administradores).where(db.administradores.c.id == admin["id"])
-                .values(clave_hash=hash_pin(nueva)))
+                .values(clave_hash=hash_pin(nueva), clave_temporal=False))
     return None

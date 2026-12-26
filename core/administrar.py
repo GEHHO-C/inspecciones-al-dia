@@ -2,6 +2,7 @@
 import io
 import re
 import unicodedata
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 
 import pandas as pd
@@ -9,7 +10,7 @@ from openpyxl import load_workbook
 from sqlalchemy import and_, delete, exists, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
-from core import db, vista
+from core import auth, db, vista
 
 I, R, E = db.inspecciones, db.resultados, db.evidencias
 
@@ -36,6 +37,15 @@ class ConErrores(Exception):
     def __init__(self, lista):
         super().__init__("\n".join(lista))
         self.lista = lista
+
+
+@contextmanager
+def escribir():
+    """Transacción para guardar. Solo la abre un administrador, aunque la página muestre algo que ya no le toca."""
+    with db.engine().begin() as c:
+        if not auth.puede_guardar(c):
+            raise ConErrores(["Tu acceso no permite hacer cambios."])
+        yield c
 
 
 def tabla(nombre) -> pd.DataFrame:
@@ -101,7 +111,7 @@ def guardar(nombre, filas, por_clave=False):
     """Guarda todas las filas o ninguna. Las que traen id se actualizan y las demás se agregan.
     Con por_clave (Excel), una fila cuya clave ya existe actualiza la existente. Devuelve (nuevas, cambiadas)."""
     try:
-        with db.engine().begin() as c:
+        with escribir() as c:
             return _guardar(c, nombre, filas, por_clave)
     except IntegrityError as e:
         raise ConErrores([f"Ya existe otra fila con el mismo valor de {' y '.join(TABLAS[nombre]['clave'])}."]) from e
@@ -206,7 +216,7 @@ def cargar_checklist(archivo, equipo_id=None):
     q, p, t = db.equipos, db.plantillas, db.tareas
     filas = _leer_excel(archivo, ["descripcion"] + ([] if equipo_id else ["modelo"]),
                         ["descripcion"] if equipo_id else ["modelo", "descripcion"])
-    with db.engine().begin() as c:
+    with escribir() as c:
         if equipo_id:
             codigo, propio = c.execute(select(q.c.codigo, p.c.nombre).join(p, p.c.id == q.c.plantilla_id)
                                        .where(q.c.id == equipo_id)).one()
@@ -394,7 +404,7 @@ def _guardar_maestro(c, filas):
 
 def cargar_maestro(filas, crear=()):
     """Equipos desde la hoja DATOS del programa; `crear` son las empresas que se agregan antes."""
-    with db.engine().begin() as c:
+    with escribir() as c:
         _crear_empresas(c, crear)
         return _guardar_maestro(c, filas)
 
@@ -403,7 +413,7 @@ def cargar_semana(semana, maestro, creada_por, crear=()):
     """Guarda las OT de una semana del programa y agrega desde la hoja DATOS los equipos que falten. Todo o nada.
     Devuelve (nuevas, cambiadas, omitidas, OT de esa semana que siguen pendientes en la app y ya no están en la hoja)."""
     falta = por_agregar(semana["filas"], maestro)
-    with db.engine().begin() as c:
+    with escribir() as c:
         _crear_empresas(c, crear)
         if falta["equipos"]:
             _guardar_maestro(c, falta["equipos"])
@@ -457,7 +467,7 @@ JOIN empresas m ON m.id = i.empresa_id WHERE i.estado = 'Pendiente'""")
 
 def guardar_ots(filas, creada_por):
     """Guarda lo editado en la tabla. Devuelve (nuevas, cambiadas, omitidas)."""
-    with db.engine().begin() as c:
+    with escribir() as c:
         return _guardar_ots(c, filas, creada_por)
 
 
@@ -565,7 +575,7 @@ WHERE i.estado = 'Pendiente' AND i.ot_id IS NULL ORDER BY i.fecha_limite, n.nomb
 
 def quitar(ids) -> int:
     """Quita solo las pendientes sin borrador, aunque alguna se haya iniciado mientras tanto."""
-    with db.engine().begin() as c:
+    with escribir() as c:
         return c.execute(delete(I).where(and_(
             I.c.id.in_([int(i) for i in ids]), I.c.ot_id.is_(None), I.c.estado == "Pendiente", I.c.iniciada.is_(None),
             ~exists().where(R.c.inspeccion_id == I.c.id), ~exists().where(E.c.inspeccion_id == I.c.id)))).rowcount
@@ -635,7 +645,7 @@ def excel_resultados(df) -> bytes:
 def guardar_parametros(amarillo, verde, max_fotos, pedir_codigo):
     if not 0 < amarillo < verde <= 100:
         raise ConErrores(["El corte amarillo debe ser menor que el verde, y ambos estar entre 1 y 100."])
-    with db.engine().begin() as c:
+    with escribir() as c:
         for k, v in {"corte_amarillo": amarillo, "corte_verde": verde, "max_fotos_prueba": max_fotos,
                      "pedir_codigo_empresa": "Sí" if pedir_codigo else "No"}.items():
             c.execute(update(db.parametros).where(db.parametros.c.clave == k).values(valor=str(v)))

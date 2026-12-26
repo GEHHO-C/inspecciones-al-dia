@@ -1,14 +1,12 @@
-from datetime import date
-
 import pytest
 from sqlalchemy import func, inspect, insert, select, text
 from sqlalchemy.exc import IntegrityError
 
-from core import db
+from core import db, reglas
 from core.auth import hash_pin, verificar_pin
 
 TABLAS = {"empresas", "inspectores", "administradores", "plantillas", "tareas", "equipos", "inspecciones",
-          "resultados", "evidencias", "ingresos", "parametros"}
+          "resultados", "evidencias", "ingresos", "parametros", "ots"}
 
 
 def contar(eng, tabla):
@@ -16,7 +14,7 @@ def contar(eng, tabla):
         return c.execute(select(func.count()).select_from(tabla)).scalar()
 
 
-def test_crea_las_11_tablas(eng):
+def test_crea_las_12_tablas(eng):
     assert set(inspect(eng).get_table_names()) == TABLAS
 
 
@@ -41,12 +39,11 @@ def test_sembrar_dos_veces_no_duplica_ni_pisa_cambios(eng):
         assert c.execute(select(db.parametros.c.valor).where(db.parametros.c.clave == "corte_verde")).scalar() == "95"
 
 
-def test_datos_de_prueba_cubren_los_tres_meses(eng):
-    ini = db.hoy().replace(day=1).isoformat()
-    fin = (db._fin_de_mes(db.hoy())).isoformat()
+def test_datos_de_prueba_cubren_tres_semanas(eng):
+    ini, fin = (d.isoformat() for d in reglas.limites_semana(db.hoy()))
     with eng.connect() as c:
         fechas = c.execute(select(db.inspecciones.c.fecha_limite)).scalars().all()
-    assert any(f < ini for f in fechas) and any(ini <= f <= fin for f in fechas) and any(f > fin for f in fechas)
+    assert any(f < ini for f in fechas) and any(ini <= f < fin for f in fechas) and any(f >= fin for f in fechas)
 
 
 def test_produccion_no_carga_datos_de_prueba_ni_clave_conocida(url, monkeypatch):
@@ -67,7 +64,7 @@ def test_produccion_no_carga_datos_de_prueba_ni_clave_conocida(url, monkeypatch)
     assert "secreta-1" not in fila["clave_hash"] and verificar_pin("secreta-1", fila["clave_hash"])
 
 
-INSP = dict(inspector_id=1, equipo_id=1, estado="Pendiente")
+INSP = dict(empresa_id=1, equipo_id=1, estado="Pendiente")
 INVALIDOS = {
     "dni repetido": ("inspectores", dict(dni="01234567", nombre="X", puesto="X", empresa_id=1)),
     "dni corto": ("inspectores", dict(dni="1234567", nombre="X", puesto="X", empresa_id=1)),
@@ -90,13 +87,19 @@ def test_rechaza_datos_invalidos(eng, caso):
         c.execute(insert(db.md.tables[tabla]).values(**fila))
 
 
-def test_inspeccion_y_resultado_unicos(eng):
-    for tabla, fila in ((db.inspecciones, {**INSP, "fecha_limite": "2030-01-01"}),
-                        (db.resultados, dict(inspeccion_id=1, tarea_id=1, orden=1, descripcion="X"))):
-        with eng.begin() as c:
-            c.execute(insert(tabla).values(**fila))
-        with pytest.raises(IntegrityError), eng.begin() as c:
-            c.execute(insert(tabla).values(**fila))
+def test_un_numero_de_ot_no_se_repite(eng):
+    with pytest.raises(IntegrityError), eng.begin() as c:
+        c.execute(insert(db.ots).values(numero="90000001", equipo_id=3, empresa_id=1, fecha_limite="2030-01-01"))
+
+
+def test_una_inspeccion_por_ot_y_un_resultado_por_tarea(eng):
+    with pytest.raises(IntegrityError), eng.begin() as c:
+        c.execute(insert(db.inspecciones).values(**INSP, fecha_limite="2030-01-01", ot_id=1))
+    fila = dict(inspeccion_id=1, tarea_id=1, orden=1, descripcion="X")
+    with eng.begin() as c:
+        c.execute(insert(db.resultados).values(**fila))
+    with pytest.raises(IntegrityError), eng.begin() as c:
+        c.execute(insert(db.resultados).values(**fila))
 
 
 def test_foto_de_prueba_sin_tarea(eng):
@@ -124,11 +127,6 @@ def test_leer_ejecutar_y_parametro(eng, monkeypatch):
     assert db.parametro("corte_verde") == "90" and db.parametro("no_existe", "x") == "x"
 
 
-def test_fin_de_mes():
-    assert db._fin_de_mes(date(2026, 12, 5)) == date(2026, 12, 31)
-    assert db._fin_de_mes(date(2028, 2, 1)) == date(2028, 2, 29)
-
-
 def test_huella_de_clave():
     h = hash_pin("clave")
     assert verificar_pin("clave", h) and not verificar_pin("otra", h) and not verificar_pin("clave", None)
@@ -147,3 +145,48 @@ def test_una_base_anterior_recibe_las_columnas_nuevas_sin_perder_datos(eng, url)
             assert c.execute(text("SELECT COUNT(*) FROM inspecciones")).scalar() == inspecciones
             assert c.execute(text("SELECT unidad, ubicacion FROM equipos")).all() == [(None, None)] * len(antes)
         otra.dispose()
+
+
+INSPECCIONES_ANTES = """CREATE TABLE inspecciones_vieja (
+  id {serie} PRIMARY KEY, inspector_id INTEGER NOT NULL REFERENCES inspectores(id),
+  equipo_id INTEGER NOT NULL REFERENCES equipos(id), fecha_limite VARCHAR(10) NOT NULL, estado VARCHAR(10) NOT NULL,
+  iniciada TIMESTAMP, realizada TIMESTAMP, horometro FLOAT, kilometraje FLOAT, creada_por VARCHAR(120),
+  CONSTRAINT uq_inspecciones UNIQUE (inspector_id, equipo_id, fecha_limite))"""
+
+
+def test_una_base_anterior_a_las_ot_conserva_todo_y_pasa_a_la_empresa(eng, url):
+    pg = eng.url.get_backend_name() == "postgresql"
+    con = eng.raw_connection()
+    cur = con.cursor()
+    pasos = [INSPECCIONES_ANTES.format(serie="SERIAL" if pg else "INTEGER"),
+             "INSERT INTO inspecciones_vieja (inspector_id, equipo_id, fecha_limite, estado, iniciada, horometro) VALUES "
+             "(1, 1, '2026-12-01', 'Pendiente', NULL, NULL), (2, 2, '2026-12-02', 'Pendiente', '2026-12-01 10:00:00', 5), "
+             "(5, 1, '2026-12-03', 'Realizada', '2026-12-01 10:00:00', 7)",
+             "DROP TABLE inspecciones" + (" CASCADE" if pg else ""), "DROP TABLE ots",
+             "ALTER TABLE inspecciones_vieja RENAME TO inspecciones",
+             "INSERT INTO resultados (inspeccion_id, tarea_id, orden, descripcion) VALUES (2, 1, 1, 'x')"]
+    for p in (pasos if pg else ["PRAGMA foreign_keys = OFF", *pasos]):
+        cur.execute(p)
+    con.commit()
+    con.close()
+    eng.dispose()
+    for _ in range(2):  # repetirlo no falla
+        otra = db.crear(url)
+        with otra.begin() as c:
+            assert c.execute(text("SELECT id, inspector_id, empresa_id, iniciada_por, equipo_id, fecha_limite, estado, horometro "
+                                  "FROM inspecciones WHERE ot_id IS NULL ORDER BY id")).all() == [
+                (1, 1, 1, None, 1, "2026-12-01", "Pendiente", None), (2, 2, 2, 2, 2, "2026-12-02", "Pendiente", 5),
+                (3, 5, 1, 5, 1, "2026-12-03", "Realizada", 7)]
+            assert c.execute(text("SELECT COUNT(*) FROM resultados WHERE inspeccion_id = 2")).scalar() == 1
+            if pg:
+                assert c.execute(text("SELECT relrowsecurity FROM pg_class WHERE relname = 'ots'")).scalar()
+        otra.dispose()
+    with otra.begin() as c:  # ya admite varias sin trabajador para el mismo equipo y fecha
+        for _ in range(2):
+            c.execute(insert(db.inspecciones).values(**INSP, fecha_limite="2030-01-01"))
+    with pytest.raises(IntegrityError), otra.begin() as c:
+        c.execute(insert(db.inspecciones).values(**{**INSP, "equipo_id": 999}, fecha_limite="2030-01-01"))
+    if not pg:
+        with pytest.raises(IntegrityError), otra.begin() as c:  # las respuestas siguen ligadas a la tabla nueva
+            c.execute(insert(db.resultados).values(inspeccion_id=999, tarea_id=1, orden=1, descripcion="x"))
+    otra.dispose()

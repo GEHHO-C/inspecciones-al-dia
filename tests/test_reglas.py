@@ -9,10 +9,10 @@ HOY = date(2026, 12, 15)
 
 
 @pytest.mark.parametrize("hoy, ini, fin", [
-    (date(2026, 12, 31), "2026-12-01", "2027-01-01"), (date(2026, 1, 1), "2026-01-01", "2026-02-01"),
-    (date(2028, 2, 29), "2028-02-01", "2028-03-01")])
-def test_limites_mes(hoy, ini, fin):
-    assert reglas.limites_mes(hoy) == (ini, fin)
+    (date(2026, 12, 21), date(2026, 12, 21), date(2026, 12, 28)), (date(2026, 12, 27), date(2026, 12, 21), date(2026, 12, 28)),
+    (date(2027, 1, 1), date(2026, 12, 28), date(2027, 1, 4))])
+def test_limites_semana_de_lunes_a_domingo(hoy, ini, fin):
+    assert reglas.limites_semana(hoy) == (ini, fin)
 
 
 @pytest.mark.parametrize("hechas, total, pct", [(7, 10, 70), (0, 0, 0), (0, 5, 0), (5, 5, 100), (1, 3, 33),
@@ -51,46 +51,48 @@ def test_faltantes(respuestas, fotos, n_prueba, esperado):
 
 
 @pytest.fixture
-def mes(eng, monkeypatch):
-    """Inspecciones con fechas fijas para el inspector 1, y una de otro inspector."""
+def semana(eng, monkeypatch):
+    """Inspecciones con fechas fijas para la empresa 1, y una de otra empresa."""
     monkeypatch.setattr(db, "engine", lambda: eng)
     db.ejecutar(db.inspecciones.delete())
 
-    def poner(limite, realizada=None, inspector=1, equipo=1):
+    def poner(limite, realizada=None, empresa=1, quien=1):
         db.ejecutar(insert(db.inspecciones).values(
-            inspector_id=inspector, equipo_id=equipo, fecha_limite=limite, realizada=realizada,
-            estado="Realizada" if realizada else "Pendiente"))
+            empresa_id=empresa, inspector_id=quien if realizada else None, equipo_id=1, fecha_limite=limite,
+            realizada=realizada, estado="Realizada" if realizada else "Pendiente"))
     return poner
 
 
-def test_que_inspecciones_cuentan_en_el_mes(mes):
-    mes("2026-12-01", datetime(2026, 12, 1, 8))        # del mes, realizada
-    mes("2026-12-31")                                  # último día del mes
-    mes("2026-11-30")                                  # vencida, sigue pendiente
-    mes("2026-11-29", datetime(2026, 12, 1, 0, 0))     # vencida, realizada al empezar este mes
-    mes("2026-11-28", datetime(2026, 11, 30, 23, 59))  # realizada el mes pasado: no cuenta
-    mes("2027-01-01")                                  # mes siguiente: no cuenta
-    mes("2026-12-20", inspector=2)                     # de otro inspector: no cuenta
-    lista = reglas.inspecciones_mes(1, HOY)
-    assert list(lista["fecha_limite"]) == ["2026-11-30", "2026-12-31", "2026-11-29", "2026-12-01"]
-    assert reglas.resumen(lista) == {"realizadas": 2, "total": 4, "pct": 50, "semaforo": "Amarillo"}
-    assert "2027-01-01" in set(reglas.inspecciones_mes(1, date(2027, 1, 1))["fecha_limite"])
+def test_que_inspecciones_cuentan_en_la_semana(semana):  # HOY es martes 15; la semana va del 14 al 20
+    semana("2026-12-14", datetime(2026, 12, 14, 8))           # de la semana, realizada
+    semana("2026-12-20", datetime(2026, 12, 15, 9), quien=5)  # la hizo un compañero: cuenta para todos
+    semana("2026-12-20")                                      # domingo
+    semana("2026-12-13")                                      # vencida, sigue pendiente
+    semana("2026-12-12", datetime(2026, 12, 14, 0, 0))        # vencida, realizada al empezar esta semana
+    semana("2026-12-11", datetime(2026, 12, 13, 23, 59))      # realizada la semana pasada: no cuenta
+    semana("2026-12-21")                                      # semana siguiente: no cuenta
+    semana("2026-12-16", empresa=2)                           # de otra empresa: no cuenta
+    lista = reglas.inspecciones_semana(1, HOY)
+    assert list(lista["fecha_limite"]) == ["2026-12-13", "2026-12-20", "2026-12-12", "2026-12-14", "2026-12-20"]
+    assert lista["envio"].iloc[-1] == "INSPECTOR DEMO SIN ASIGNACIONES"
+    assert reglas.resumen(lista) == {"realizadas": 3, "total": 5, "pct": 60, "semaforo": "Amarillo"}
+    assert "2026-12-21" in set(reglas.inspecciones_semana(1, date(2026, 12, 21))["fecha_limite"])
 
 
-def test_resumen_usa_los_cortes_de_parametros(mes):
-    mes("2026-12-10", datetime(2026, 12, 9, 8))
-    mes("2026-12-11")
+def test_resumen_usa_los_cortes_de_parametros(semana):
+    semana("2026-12-15", datetime(2026, 12, 14, 8))
+    semana("2026-12-16")
     db.ejecutar(db.parametros.update().where(db.parametros.c.clave == "corte_amarillo").values(valor="60"))
-    assert reglas.resumen(reglas.inspecciones_mes(1, HOY))["semaforo"] == "Rojo"
+    assert reglas.resumen(reglas.inspecciones_semana(1, HOY))["semaforo"] == "Rojo"
 
 
-def test_resumen_sin_asignaciones(mes):
-    assert reglas.resumen(reglas.inspecciones_mes(1, HOY)) == {
+def test_resumen_sin_asignaciones(semana):
+    assert reglas.resumen(reglas.inspecciones_semana(1, HOY)) == {
         "realizadas": 0, "total": 0, "pct": 0, "semaforo": "Sin asignaciones"}
 
 
-def test_borrador_solo_en_la_iniciada(mes):
-    mes("2026-12-10")
-    mes("2026-12-11")
-    db.ejecutar(db.inspecciones.update().where(db.inspecciones.c.fecha_limite == "2026-12-10").values(iniciada=db.ahora()))
-    assert reglas.inspecciones_mes(1, HOY)["borrador"].tolist() == [True, False]
+def test_borrador_solo_en_la_iniciada(semana):
+    semana("2026-12-15")
+    semana("2026-12-16")
+    db.ejecutar(db.inspecciones.update().where(db.inspecciones.c.fecha_limite == "2026-12-15").values(iniciada=db.ahora()))
+    assert reglas.inspecciones_semana(1, HOY)["borrador"].tolist() == [True, False]

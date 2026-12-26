@@ -4,14 +4,15 @@ La URL sale de st.secrets["database"]["url"] o de la variable DATABASE_URL.
 Sin ninguna de las dos se usa data/inspecciones.db, con datos de prueba (en Streamlit Cloud el disco se borra).
 """
 import os
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 import streamlit as st
-from sqlalchemy import (Boolean, CheckConstraint, Column, DateTime, Float, ForeignKey, Integer, MetaData, String,
+from sqlalchemy import (Boolean, CheckConstraint, Column, DateTime, Float, ForeignKey, Index, Integer, MetaData, String,
                         Table, Text, UniqueConstraint, create_engine, event, func, inspect, select, text)
+from sqlalchemy.schema import CreateTable
 
 TZ = ZoneInfo("America/Lima")
 RAIZ = Path(__file__).resolve().parent.parent
@@ -80,10 +81,24 @@ equipos = Table(
     _fk("plantilla_id", "plantillas"),
     _activo(),
 )
+ots = Table(
+    "ots", md,  # órdenes de trabajo del programa semanal: un equipo cada una, a cargo de una empresa
+    Column("id", Integer, primary_key=True),
+    Column("numero", String(20), nullable=False, unique=True),
+    _fk("equipo_id", "equipos"),
+    _fk("empresa_id", "empresas"),  # la encargada según el programa, aunque el equipo figure con otra
+    Column("fecha_limite", String(10), nullable=False),  # fecha programada, AAAA-MM-DD
+    Column("unidad", String(120)),  # dónde está el equipo esa semana
+    Column("ubicacion", String(120)),
+    _activo(),
+)
 inspecciones = Table(
     "inspecciones", md,
     Column("id", Integer, primary_key=True),
-    _fk("inspector_id", "inspectores"),
+    Column("ot_id", Integer, ForeignKey("ots.id")),  # vacío solo en las creadas antes de usar OT
+    _fk("empresa_id", "empresas", nullable=True),  # sus trabajadores comparten la inspección; siempre se llena
+    _fk("iniciada_por", "inspectores", nullable=True),
+    _fk("inspector_id", "inspectores", nullable=True),  # quien la envió (antes de usar OT, a quien se asignó)
     _fk("equipo_id", "equipos"),
     Column("fecha_limite", String(10), nullable=False),  # AAAA-MM-DD
     Column("estado", String(10), nullable=False, default="Pendiente"),
@@ -92,7 +107,7 @@ inspecciones = Table(
     Column("horometro", Float),
     Column("kilometraje", Float),
     Column("creada_por", String(120)),
-    UniqueConstraint("inspector_id", "equipo_id", "fecha_limite", name="uq_inspecciones"),
+    Index("uq_inspecciones_ot", "ot_id", unique=True),
     CheckConstraint("estado IN ('Pendiente', 'Realizada')", name="ck_inspecciones_estado"),
     CheckConstraint("horometro >= 0", name="ck_inspecciones_horometro"),
     CheckConstraint("kilometraje >= 0", name="ck_inspecciones_kilometraje"),
@@ -195,18 +210,49 @@ def engine():
 
 
 # Columnas agregadas después de la primera versión (create_all no modifica las tablas que ya existen)
-NUEVAS = {"equipos": ["unidad", "ubicacion"]}
+NUEVAS = {"equipos": ["unidad", "ubicacion"], "inspecciones": ["ot_id", "empresa_id", "iniciada_por"]}
 
 
 def migrar(eng):
-    """Añade las columnas que falten, vacías, sin tocar los datos."""
+    """Pone al día una base creada con una versión anterior, sin perder datos."""
+    local = eng.url.get_backend_name() == "sqlite"
+    if local and not next(c for c in inspect(eng).get_columns("inspecciones") if c["name"] == "inspector_id")["nullable"]:
+        _rehacer_inspecciones(eng)
     for tabla, columnas in NUEVAS.items():
         hay = {c["name"] for c in inspect(eng).get_columns(tabla)}
         with eng.begin() as c:
             for col in columnas:
                 if col not in hay:
-                    tipo = md.tables[tabla].c[col].type.compile(eng.dialect)
-                    c.execute(text(f"ALTER TABLE {tabla} ADD COLUMN {col} {tipo}"))
+                    columna = md.tables[tabla].c[col]
+                    tipo = columna.type.compile(eng.dialect)
+                    ref = "".join(f" REFERENCES {f.column.table.name}(id)" for f in columna.foreign_keys)
+                    c.execute(text(f"ALTER TABLE {tabla} ADD COLUMN {col} {tipo}{ref}"))
+    with eng.begin() as c:
+        c.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_inspecciones_ot ON inspecciones (ot_id)"))
+        if not local:  # una OT no tiene trabajador, y dos pueden coincidir en equipo y fecha
+            c.execute(text("ALTER TABLE inspecciones DROP CONSTRAINT IF EXISTS uq_inspecciones"))
+            c.execute(text("ALTER TABLE inspecciones ALTER COLUMN inspector_id DROP NOT NULL"))
+        # las que se asignaron a un trabajador pasan a su empresa
+        c.execute(text("UPDATE inspecciones SET empresa_id = (SELECT n.empresa_id FROM inspectores n "
+                       "WHERE n.id = inspecciones.inspector_id) WHERE empresa_id IS NULL"))
+        c.execute(text("UPDATE inspecciones SET iniciada_por = inspector_id "
+                       "WHERE iniciada IS NOT NULL AND iniciada_por IS NULL"))
+
+
+def _rehacer_inspecciones(eng):
+    """SQLite no permite quitar un NOT NULL: se copia la tabla a una nueva con el mismo nombre."""
+    viejas = ", ".join(c["name"] for c in inspect(eng).get_columns("inspecciones"))
+    nueva = str(CreateTable(inspecciones).compile(eng)).replace("TABLE inspecciones", "TABLE inspecciones_nueva", 1)
+    con = eng.raw_connection()
+    try:
+        con.executescript(f"""PRAGMA foreign_keys = OFF; BEGIN; {nueva};
+            INSERT INTO inspecciones_nueva ({viejas}) SELECT {viejas} FROM inspecciones;
+            DROP TABLE inspecciones; ALTER TABLE inspecciones_nueva RENAME TO inspecciones; COMMIT;
+            PRAGMA foreign_keys = ON;""")
+    finally:
+        con.close()
+    for indice in inspecciones.indexes:
+        indice.create(eng)
 
 
 def blindar(eng):
@@ -310,17 +356,15 @@ def _sembrar_prueba(c):
     df["empresa_id"], df["plantilla_id"] = df.pop("empresa").map(emp), df.pop("plantilla").map(pla)
     c.execute(equipos.insert(), df.to_dict("records"))
 
-    # Fechas límite según el día en que se crea la base, para tener siempre una vencida y una del mes siguiente
-    ini = hoy().replace(day=1)
-    limites = {"mes anterior": ini - timedelta(days=1), "este mes": _fin_de_mes(ini),
-               "mes siguiente": _fin_de_mes(_fin_de_mes(ini) + timedelta(days=1))}
+    # Fechas límite según el día en que se crea la base, para tener siempre una vencida y una de la semana siguiente
+    domingo = hoy() + timedelta(days=6 - hoy().weekday())
+    limites = {"semana anterior": domingo - timedelta(days=7), "esta semana": domingo,
+               "semana siguiente": domingo + timedelta(days=7)}
     df = _csv("inspecciones")
-    df["inspector_id"] = df.pop("dni").map(_ids(c, inspectores, "dni"))
     df["equipo_id"] = df.pop("equipo").map(_ids(c, equipos, "codigo"))
+    df["empresa_id"] = df["equipo_id"].map(dict(c.execute(select(equipos.c.id, equipos.c.empresa_id)).all()))
     df["fecha_limite"] = df["fecha_limite"].map(lambda v: limites[v].isoformat())
+    c.execute(ots.insert(), df.assign(activo=True).to_dict("records"))
+    df["ot_id"] = df.pop("numero").map(_ids(c, ots, "numero"))
     df["estado"], df["creada_por"] = "Pendiente", "datos de prueba"
     c.execute(inspecciones.insert(), df.to_dict("records"))
-
-
-def _fin_de_mes(d: date) -> date:
-    return (d.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)

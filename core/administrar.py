@@ -1,12 +1,15 @@
-"""Lógica de Administración: guardar tablas editadas, cargar desde Excel, asignar y exportar resultados."""
+"""Lógica de Administración: guardar tablas editadas, cargar desde Excel, programa semanal de OT y exportar resultados."""
 import io
 import re
+import unicodedata
+from datetime import date, datetime, timedelta
 
 import pandas as pd
+from openpyxl import load_workbook
 from sqlalchemy import and_, delete, exists, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
-from core import db
+from core import db, vista
 
 I, R, E = db.inspecciones, db.resultados, db.evidencias
 
@@ -68,6 +71,7 @@ def _revisar(nombre, fila, ids):
         if col in d["oblig"] and not t:
             mal.append(f"falta {col}")
         elif col in d["ref"]:
+            t = t if t in ids[col] else next((n for n in ids[col] if _igual(n) == _igual(t)), t)
             if t not in ids[col]:
                 mal.append(f"no existe la empresa «{t}»" if col == "empresa" else
                            f"no existe el modelo «{t}»; carga primero su checklist")
@@ -114,7 +118,7 @@ def _guardar(c, nombre, filas, por_clave):
     por = {tuple(f[k] for k in en_base): i for i, f in actuales.items()}
     for n, fila in enumerate(filas, start=2 if por_clave else 1):
         v, mal = _revisar(nombre, fila, ids)
-        clave = tuple(v.get(k) for k in en_base)
+        n, clave = fila.get("fila", n), tuple(v.get(k) for k in en_base)
         if not mal and v.get("activo", True):
             if clave in vistos:
                 mal.append(f"repite {' y '.join(d['clave'])} de la fila {vistos[clave]}")
@@ -150,7 +154,7 @@ def _excel(hojas: dict) -> bytes:
                 for x in col:
                     if x.data_type == "f":  # un comentario que empieza con «=» es texto, no una fórmula
                         x.data_type = "s"
-                    if col[0].value == "dni":
+                    if col[0].value in ("dni", "ot", "OT"):
                         x.number_format = "@"
     return salida.getvalue()
 
@@ -236,46 +240,349 @@ def modelo_checklist(por_equipo=False) -> bytes:
     return _excel({"checklist": df.drop(columns="modelo") if por_equipo else df})
 
 
-# ---------- asignaciones ----------
-def asignar(inspector_id, equipos_ids, fecha_limite, creada_por):
-    """Crea una inspección por equipo. Devuelve (creadas, equipos que ya la tenían)."""
-    f = fecha_limite.isoformat()
+# ---------- programa semanal ----------
+O = db.ots
+COLS_OT = ["ot", "empresa", "equipo", "fecha_limite", "unidad", "ubicacion"]
+# Títulos que se reconocen en las hojas del programa, ya sin tildes ni mayúsculas
+TITULOS_OT = {"ot": "ot", "n ot": "ot", "numero de ot": "ot", "equipo": "equipo", "fecha": "fecha_limite",
+              "fecha limite": "fecha_limite", "e.e. encargada": "empresa", "empresa": "empresa", "unidad": "unidad",
+              "ubicacion": "ubicacion", "cumplimiento": "cumplimiento"}
+TITULOS_MAESTRO = {"equipo": "codigo", "empresa responsable": "empresa", "modelo": "modelo", "flota": "nombre",
+                   "unidad": "unidad", "zona": "ubicacion", "operatividad": "activo"}
+
+
+def _igual(v):
+    """Para comparar nombres sin fijarse en mayúsculas, tildes ni espacios de más."""
+    t = unicodedata.normalize("NFD", _texto(v).casefold())
+    return " ".join("".join(x for x in t if not unicodedata.combining(x)).split())
+
+
+def _numero(v):
+    return re.sub(r"\.0+$", "", _texto(v))
+
+
+def _fecha(v):
+    """AAAA-MM-DD, o None si no se entiende. Acepta fechas de Excel y textos como 31/12/2026."""
+    if hasattr(v, "strftime") and not pd.isna(v):
+        return v.strftime("%Y-%m-%d")
+    for formato in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y"):
+        try:
+            return datetime.strptime(_texto(v)[:10], formato).date().isoformat()
+        except ValueError:
+            pass
+    return None
+
+
+def lunes(iso: str) -> str:
+    d = date.fromisoformat(iso)
+    return (d - timedelta(days=d.weekday())).isoformat()
+
+
+def nombre_semana(ini: str) -> str:
+    d = date.fromisoformat(ini)
+    return f"Semana {d.isocalendar().week}: {d:%d/%m} al {d + timedelta(days=6):%d/%m/%Y}"
+
+
+def _bloque(hoja, titulos, obligatorios):
+    """Filas de la tabla de una hoja, busque donde esté su encabezado, hasta la primera fila vacía. Si un título se
+    repite vale el primero, y las demás columnas se ignoran. None si la hoja no tiene esa tabla."""
+    donde, filas = None, []
+    for n, celdas in enumerate(hoja.iter_rows(values_only=True), start=1):
+        if donde is None:
+            columnas = {}
+            for j, v in enumerate(celdas):
+                if titulos.get(_igual(v)):
+                    columnas.setdefault(titulos[_igual(v)], j)
+            if obligatorios <= columnas.keys():
+                donde = columnas
+            elif n == 30:
+                return None
+            continue
+        fila = {k: celdas[j] for k, j in donde.items()}
+        if not any(_texto(v) for v in fila.values()):
+            break
+        filas.append({**fila, "fila": n})
+    return filas if donde else None
+
+
+def leer_programa(datos: bytes) -> dict:
+    """{"semanas": [...], "maestro": filas de la hoja DATOS}. Cada hoja con las columnas Equipo, OT y FECHA es una semana,
+    con sus filas y lo que no se carga: las que ya dicen EJECUTADO, las que no tienen OT y las repetidas."""
+    try:
+        libro = load_workbook(io.BytesIO(datos), data_only=True)
+    except Exception as e:  # noqa: BLE001 - archivo dañado o que no es Excel
+        raise ConErrores(["No se pudo leer el archivo. Debe ser un Excel (.xlsx)."]) from e
+    semanas, maestro = [], []
+    for hoja in libro.worksheets:
+        filas = _bloque(hoja, TITULOS_OT, {"equipo", "ot", "fecha_limite"})
+        if filas is None:
+            maestro = maestro or _bloque(hoja, TITULOS_MAESTRO, {"codigo", "empresa", "modelo"}) or []
+            continue
+        s = {"hoja": hoja.title, "filas": {}, "ejecutadas": [], "sin_numero": [], "repetidas": []}
+        for f in filas:
+            numero = _numero(f["ot"])
+            if not numero and not _texto(f["equipo"]):
+                continue
+            if not numero:
+                s["sin_numero"].append(_texto(f["equipo"]))
+            elif _igual(f.pop("cumplimiento", "")) == "ejecutado":
+                s["ejecutadas"].append(numero)
+            else:
+                antes = s["filas"].get(numero)
+                if antes and _igual(antes["equipo"]) != _igual(f["equipo"]):
+                    raise ConErrores([f"Hoja {hoja.title}: la OT {numero} está en las filas {antes['fila']} y {f['fila']} "
+                                      "con equipos distintos. Una OT es de un solo equipo."])
+                if antes:
+                    s["repetidas"].append(numero)
+                s["filas"][numero] = f  # si se repite, vale la última fecha
+        s["filas"] = list(s["filas"].values())
+        inicios = [lunes(d) for d in (_fecha(f["fecha_limite"]) for f in filas) if d]
+        s["inicio"] = max(set(inicios), key=inicios.count) if inicios else None
+        semanas.append(s)
+    return {"semanas": semanas, "maestro": maestro}
+
+
+def _por_nombre(c, tabla_, columna="nombre"):
+    """{nombre comparable: (id, nombre)}"""
+    t = db.md.tables[tabla_]
+    return {_igual(n): (i, n) for i, n in c.execute(select(t.c.id, t.c[columna]).order_by(t.c.id.desc()))}
+
+
+def por_agregar(filas, maestro) -> dict:
+    """Lo que nombra el archivo y no está en la app: empresas, y equipos de la hoja DATOS (o de ningún lado)."""
+    with db.engine().connect() as c:
+        hay, emp = _por_nombre(c, "equipos", "codigo"), _por_nombre(c, "empresas")
+    en_maestro = {_igual(m["codigo"]): m for m in maestro}
+    nuevos = {_igual(f["equipo"]): f["equipo"] for f in filas if _texto(f["equipo"]) and _igual(f["equipo"]) not in hay}
+    agregar = [en_maestro[k] for k in nuevos if k in en_maestro]
+    nombradas = {_igual(f.get("empresa")): _texto(f.get("empresa")) for f in [*filas, *agregar] if _texto(f.get("empresa"))}
+    return {"equipos": agregar, "equipos_sin_datos": [e for k, e in nuevos.items() if k not in en_maestro],
+            "empresas": sorted(n for k, n in nombradas.items() if k not in emp)}
+
+
+def _crear_empresas(c, nombres):
+    hay = _por_nombre(c, "empresas")
+    for n in nombres:
+        if _igual(n) not in hay:
+            c.execute(insert(db.empresas).values(nombre=n, activo=True))
+
+
+def _guardar_maestro(c, filas):
+    """Agrega o actualiza equipos con las filas de la hoja DATOS. Crea los modelos que falten, sin checklist todavía.
+    Al que ya existe se le respeta el nombre y, si lo tiene, su modelo propio. Devuelve (nuevos, cambiados)."""
+    p = db.plantillas
+    hay = {_igual(f.codigo): f for f in c.execute(select(db.equipos.c.codigo, db.equipos.c.nombre, p.c.nombre.label("modelo"))
+                                                  .join(p, p.c.id == db.equipos.c.plantilla_id))}
+    modelos, listas = _por_nombre(c, "plantillas"), []
+    for f in filas:
+        v = {k: _texto(x) for k, x in f.items() if k != "fila"}
+        if v["modelo"] and _igual(v["modelo"]) not in modelos:
+            c.execute(insert(p).values(nombre=v["modelo"], tipo_equipo=v.get("nombre") or None, activo=True))
+            modelos = _por_nombre(c, "plantillas")
+        v["modelo"] = modelos.get(_igual(v["modelo"]), (None, ""))[1]
+        v["nombre"] = v.get("nombre") or v["modelo"]
+        if "activo" in v:
+            v["activo"] = _igual(v["activo"]) != "baja"
+        actual = hay.get(_igual(v["codigo"]))
+        if actual:
+            v["codigo"], v["nombre"] = actual.codigo, actual.nombre
+            if actual.modelo == f"{v['modelo']} · {actual.codigo}":
+                v["modelo"] = actual.modelo
+        listas.append({**v, "fila": f["fila"]})
+    return _guardar(c, "equipos", listas, por_clave=True)
+
+
+def cargar_maestro(filas, crear=()):
+    """Equipos desde la hoja DATOS del programa; `crear` son las empresas que se agregan antes."""
     with db.engine().begin() as c:
-        ya = set(c.execute(select(I.c.equipo_id).where(I.c.inspector_id == inspector_id, I.c.fecha_limite == f,
-                                                       I.c.equipo_id.in_(equipos_ids))).scalars())
-        nuevas = [e for e in equipos_ids if e not in ya]
-        if nuevas:
-            c.execute(insert(I), [{"inspector_id": inspector_id, "equipo_id": e, "fecha_limite": f,
-                                   "estado": "Pendiente", "creada_por": creada_por} for e in nuevas])
-    return len(nuevas), ya
+        _crear_empresas(c, crear)
+        return _guardar_maestro(c, filas)
 
 
-def asignaciones() -> pd.DataFrame:
-    """Pendientes, con y sin borrador."""
+def cargar_semana(semana, maestro, creada_por, crear=()):
+    """Guarda las OT de una semana del programa y agrega desde la hoja DATOS los equipos que falten. Todo o nada.
+    Devuelve (nuevas, cambiadas, omitidas, OT de esa semana que siguen pendientes en la app y ya no están en la hoja)."""
+    falta = por_agregar(semana["filas"], maestro)
+    with db.engine().begin() as c:
+        _crear_empresas(c, crear)
+        if falta["equipos"]:
+            _guardar_maestro(c, falta["equipos"])
+        r = _guardar_ots(c, semana["filas"], creada_por, por_clave=True)
+        q = select(O.c.numero).join(I, I.c.ot_id == O.c.id).where(I.c.estado == "Pendiente").order_by(O.c.numero)
+        if semana["inicio"]:
+            fin = (date.fromisoformat(semana["inicio"]) + timedelta(days=7)).isoformat()
+            q = q.where(O.c.fecha_limite >= semana["inicio"], O.c.fecha_limite < fin)
+        en_hoja = {_numero(f["ot"]) for f in semana["filas"]} | set(semana["ejecutadas"])
+        fuera = [n for n in c.execute(q).scalars() if n not in en_hoja]
+    return *r, fuera
+
+
+def tabla_ots(inicio=None, todas=False) -> pd.DataFrame:
+    """OT activas, de la semana que empieza en `inicio` o de todas. Con todas=True, también las desactivadas."""
+    df = db.leer("""
+SELECT o.id, o.numero AS ot, m.nombre AS empresa, e.codigo AS equipo, o.fecha_limite, o.unidad, o.ubicacion,
+  i.estado, i.iniciada, a.nombre AS inicio, n.nombre AS envio, o.activo
+FROM ots o JOIN equipos e ON e.id = o.equipo_id JOIN empresas m ON m.id = o.empresa_id
+LEFT JOIN inspecciones i ON i.ot_id = o.id LEFT JOIN inspectores a ON a.id = i.iniciada_por
+LEFT JOIN inspectores n ON n.id = i.inspector_id ORDER BY o.fecha_limite, m.nombre, o.numero""")
+    df["activo"] = df["activo"].astype(bool)
+    df["situacion"] = [f"Realizada por {n}" if e == "Realizada" else f"En curso, {a}" if pd.notna(i) else
+                       "Pendiente" if e == "Pendiente" else "Desactivada"
+                       for e, i, a, n in zip(df["estado"], df["iniciada"], df["inicio"], df["envio"])]
+    if inicio:
+        df = df[df["fecha_limite"].map(lunes) == inicio]
+    if not todas:
+        df = df[df["activo"]]
+    return df[["id", *COLS_OT, "situacion", "activo"]].reset_index(drop=True)
+
+
+def semanas() -> list[str]:
+    """Lunes de cada semana con OT, de la más reciente a la más antigua."""
+    return sorted({lunes(f) for f in db.leer("SELECT DISTINCT fecha_limite FROM ots")["fecha_limite"]}, reverse=True)
+
+
+def faltas_semana(inicio=None):
+    """(modelos sin checklist, empresas sin trabajadores activos) entre las OT pendientes."""
+    df = db.leer("""
+SELECT i.fecha_limite, p.nombre AS modelo, m.nombre AS empresa,
+  EXISTS (SELECT 1 FROM tareas t WHERE t.plantilla_id = p.id AND t.activo) AS con_checklist,
+  EXISTS (SELECT 1 FROM inspectores n WHERE n.empresa_id = m.id AND n.activo) AND m.activo AS con_gente
+FROM inspecciones i JOIN equipos e ON e.id = i.equipo_id JOIN plantillas p ON p.id = e.plantilla_id
+JOIN empresas m ON m.id = i.empresa_id WHERE i.estado = 'Pendiente'""")
+    if inicio:
+        df = df[df["fecha_limite"].map(lunes) == inicio]
+    return (sorted(df[~df["con_checklist"].astype(bool)]["modelo"].unique()),
+            sorted(df[~df["con_gente"].astype(bool)]["empresa"].unique()))
+
+
+def guardar_ots(filas, creada_por):
+    """Guarda lo editado en la tabla. Devuelve (nuevas, cambiadas, omitidas)."""
+    with db.engine().begin() as c:
+        return _guardar_ots(c, filas, creada_por)
+
+
+def _guardar_ots(c, filas, creada_por, por_clave=False):
+    """Guarda las OT y deja al día sus inspecciones. Si una fila tiene un error, no se guarda ninguna.
+
+    Cada OT activa tiene su inspección. Al cambiar su equipo, empresa o fecha, la inspección pendiente cambia también,
+    así que reprogramarla no la duplica, y al desactivarla se quita. Lo ya empezado no se pierde: con borrador solo
+    cambian la fecha y el lugar, y una realizada no cambia. Esas filas se devuelven en la lista de omitidas.
+    """
+    equipos, emp = _por_nombre(c, "equipos", "codigo"), _por_nombre(c, "empresas")
+    empresa_de = dict(c.execute(select(db.equipos.c.id, db.equipos.c.empresa_id)).all())
+    actuales = {f["id"]: dict(f) for f in c.execute(select(O).with_for_update()).mappings()}
+    por = {f["numero"]: i for i, f in actuales.items()}
+    cambios, errores, vistos = [], [], {}
+    for n, fila in enumerate(filas, start=1):
+        n, v, mal = fila.get("fila", n), {}, []
+        v["numero"] = _numero(fila.get("ot"))
+        if not v["numero"]:
+            mal.append("falta la OT")
+        elif len(v["numero"]) > 20:
+            mal.append("la OT admite hasta 20 caracteres")
+        codigo, empresa = _texto(fila.get("equipo")), _texto(fila.get("empresa"))
+        v["equipo_id"] = equipos.get(_igual(codigo), (None,))[0]
+        if v["equipo_id"] is None:
+            mal.append(f"no existe el equipo «{codigo}»" if codigo else "falta el equipo")
+        v["empresa_id"] = emp.get(_igual(empresa), (None,))[0] if empresa else empresa_de.get(v["equipo_id"])
+        if empresa and v["empresa_id"] is None:
+            mal.append(f"no existe la empresa «{empresa}»")
+        v["fecha_limite"] = _fecha(fila.get("fecha_limite"))
+        if v["fecha_limite"] is None:
+            t = _texto(fila.get("fecha_limite"))
+            mal.append(f"no se entiende la fecha «{t}»; usa DD/MM/AAAA" if t else "falta la fecha")
+        for k in ("unidad", "ubicacion"):
+            if k in fila:
+                v[k] = _texto(fila[k])[:120] or None
+        if "activo" in fila:
+            v["activo"] = _activo(fila["activo"])
+        fid = por.get(v["numero"]) if por_clave else fila.get("id")
+        fid = None if fid is None or pd.isna(fid) else int(fid)
+        if v["numero"] and v["numero"] in vistos:
+            mal.append(f"repite la OT de la fila {vistos[v['numero']]}")
+        elif por.get(v["numero"], fid) != fid:
+            mal.append(f"la OT {v['numero']} ya está registrada con el equipo "
+                       + next(cod for i, cod in equipos.values() if i == actuales[por[v["numero"]]]["equipo_id"]))
+        vistos.setdefault(v["numero"], n)
+        if mal:
+            errores.append(f"Fila {n}: {'; '.join(mal)}.")
+        else:
+            cambios.append((fid, v))
+    if errores:
+        raise ConErrores(errores)
+
+    nuevas, cambiadas, omitidas = 0, 0, []
+    for fid, v in cambios:
+        if fid is None:
+            fid = c.execute(insert(O).values(**{"activo": True, **v})).inserted_primary_key[0]
+            nuevas += 1
+        else:
+            distinto = {k for k, x in v.items() if actuales[fid][k] != x}
+            if por_clave and not actuales[fid]["activo"]:
+                omitidas.append(f"OT {v['numero']} (está desactivada)")
+                continue
+            if not distinto:
+                continue
+            f = c.execute(select(I.c.estado, I.c.iniciada).where(I.c.ot_id == fid).with_for_update()).first()
+            if f and (f.estado == "Realizada" or (f.iniciada and distinto - {"fecha_limite", "unidad", "ubicacion"})):
+                omitidas.append(f"OT {actuales[fid]['numero']} "
+                                + ("(ya fue realizada)" if f.estado == "Realizada" else "(ya tiene respuestas guardadas)"))
+                continue
+            c.execute(update(O).where(O.c.id == fid).values(**v))
+            cambiadas += 1
+        _sincronizar(c, fid, creada_por)
+    return nuevas, cambiadas, omitidas
+
+
+def _sincronizar(c, ot_id, creada_por):
+    """Crea, actualiza o quita la inspección de una OT según lo que dice la OT."""
+    o = c.execute(select(O).where(O.c.id == ot_id)).mappings().one()
+    if not o["activo"]:
+        c.execute(delete(I).where(I.c.ot_id == ot_id, I.c.estado == "Pendiente", I.c.iniciada.is_(None)))
+        return
+    v = {k: o[k] for k in ("empresa_id", "equipo_id", "fecha_limite")}
+    if not c.execute(update(I).where(I.c.ot_id == ot_id).values(**v)).rowcount:
+        c.execute(insert(I).values(ot_id=ot_id, estado="Pendiente", creada_por=creada_por, **v))
+
+
+def excel_ots(inicio=None) -> bytes:
+    """Las OT de una semana, con el formato que acepta leer_programa."""
+    df = tabla_ots(inicio)[COLS_OT]
+    df["fecha_limite"] = df["fecha_limite"].map(vista.fecha)
+    return _excel({"OT": df.rename(columns={"empresa": "E.E. Encargada", "equipo": "Equipo", "ot": "OT",
+                                            "fecha_limite": "FECHA", "unidad": "Unidad", "ubicacion": "Ubicación"})})
+
+
+# ---------- inspecciones creadas antes de usar OT ----------
+def sin_ot() -> pd.DataFrame:
+    """Pendientes sin OT, con y sin borrador."""
     return db.leer("""
 SELECT i.id, n.nombre AS inspector, m.nombre AS empresa, e.codigo, e.nombre AS equipo, i.fecha_limite, i.iniciada
-FROM inspecciones i JOIN inspectores n ON n.id = i.inspector_id JOIN empresas m ON m.id = n.empresa_id
+FROM inspecciones i JOIN empresas m ON m.id = i.empresa_id LEFT JOIN inspectores n ON n.id = i.inspector_id
 JOIN equipos e ON e.id = i.equipo_id
-WHERE i.estado = 'Pendiente' ORDER BY i.fecha_limite, n.nombre, e.codigo""")
+WHERE i.estado = 'Pendiente' AND i.ot_id IS NULL ORDER BY i.fecha_limite, n.nombre, e.codigo""")
 
 
 def quitar(ids) -> int:
     """Quita solo las pendientes sin borrador, aunque alguna se haya iniciado mientras tanto."""
     with db.engine().begin() as c:
         return c.execute(delete(I).where(and_(
-            I.c.id.in_([int(i) for i in ids]), I.c.estado == "Pendiente", I.c.iniciada.is_(None),
+            I.c.id.in_([int(i) for i in ids]), I.c.ot_id.is_(None), I.c.estado == "Pendiente", I.c.iniciada.is_(None),
             ~exists().where(R.c.inspeccion_id == I.c.id), ~exists().where(E.c.inspeccion_id == I.c.id)))).rowcount
 
 
 # ---------- resultados ----------
 def realizadas() -> pd.DataFrame:
     df = db.leer("""
-SELECT i.id, i.realizada, i.fecha_limite, m.nombre AS empresa, n.nombre AS inspector, n.dni, e.codigo, e.nombre AS equipo,
+SELECT i.id, o.numero AS ot, i.realizada, i.fecha_limite, m.nombre AS empresa, n.nombre AS inspector, n.dni,
+  a.nombre AS iniciada_por, e.codigo, e.nombre AS equipo,
   p.nombre AS modelo, i.horometro, i.kilometraje,
   (SELECT COUNT(*) FROM resultados r WHERE r.inspeccion_id = i.id) AS tareas,
   (SELECT COUNT(*) FROM resultados r WHERE r.inspeccion_id = i.id AND r.resultado = 'Disconforme') AS disconformes
-FROM inspecciones i JOIN inspectores n ON n.id = i.inspector_id JOIN empresas m ON m.id = n.empresa_id
+FROM inspecciones i JOIN inspectores n ON n.id = i.inspector_id JOIN empresas m ON m.id = i.empresa_id
+LEFT JOIN inspectores a ON a.id = i.iniciada_por
 JOIN equipos e ON e.id = i.equipo_id JOIN plantillas p ON p.id = e.plantilla_id
+LEFT JOIN ots o ON o.id = i.ot_id
 WHERE i.estado = 'Realizada' ORDER BY i.realizada DESC, i.id DESC""")
     df["realizada"] = pd.to_datetime(df["realizada"])
     df["mes"] = df["realizada"].dt.strftime("%Y-%m")
@@ -295,7 +602,7 @@ def excel_resultados(df) -> bytes:
     """Hoja con las inspecciones filtradas y hoja con cada una de sus tareas."""
     tareas = db.leer("SELECT inspeccion_id AS id, orden, descripcion, resultado, comentario FROM resultados "
                      "ORDER BY inspeccion_id, orden, id")
-    datos = tareas.merge(df[["id", "codigo", "inspector", "realizada"]], on="id")
+    datos = tareas.merge(df[["id", "ot", "codigo", "inspector", "realizada"]], on="id")
     return _excel({"Inspecciones": df.drop(columns="mes"), "Tareas": datos})
 
 

@@ -11,6 +11,15 @@ def marca(texto: str):
     st.markdown(f'<span class="marca {COLOR[texto]}">{texto}</span>', unsafe_allow_html=True)
 
 
+def ot(numero) -> str:
+    """Texto de la OT; vacío en las inspecciones creadas antes de usar OT."""
+    return f"OT {numero}" if isinstance(numero, str) else ""
+
+
+def datos(modelo, ubicacion, fecha_limite) -> str:
+    return " · ".join([modelo, *([ubicacion] if isinstance(ubicacion, str) else []), f"Programada: {fecha(fecha_limite)}"])
+
+
 def fecha(iso: str) -> str:
     return f"{date.fromisoformat(iso):%d/%m/%Y}"
 

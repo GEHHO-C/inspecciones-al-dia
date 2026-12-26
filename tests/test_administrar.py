@@ -1,5 +1,4 @@
 import io
-from datetime import date
 
 import pandas as pd
 import pytest
@@ -117,16 +116,6 @@ def test_modelos_de_checklist_se_pueden_cargar():
     assert adm.cargar_checklist(io.BytesIO(adm.modelo_checklist(True)), equipo_id=1)[1] == 2
 
 
-def test_asignar_varias_y_quitar_solo_sin_borrador():
-    f = date(2030, 1, 31)
-    assert adm.asignar(1, [1, 3], f, "a") == (2, set())
-    assert adm.asignar(1, [1, 2], f, "a") == (1, {1})
-    ids = adm.asignaciones().query("fecha_limite == '2030-01-31'")["id"].tolist()
-    borrador.iniciar(ids[0], 1)
-    assert adm.quitar(ids) == 2
-    assert adm.asignaciones().query("fecha_limite == '2030-01-31'")["id"].tolist() == [ids[0]]
-
-
 def test_resultados_y_excel():
     from tests.test_borrador import foto
     borrador.iniciar(2, 1)
@@ -143,7 +132,7 @@ def test_resultados_y_excel():
     assert len(tareas) == 3 and len(evidencias) == 2
     libro = load_workbook(io.BytesIO(adm.excel_resultados(df)))
     celda = next(c for fila in libro["Tareas"].iter_rows() for c in fila if c.value == "=1+1")
-    assert celda.data_type == "s" and libro["Inspecciones"]["F2"].value == "01234567"
+    assert celda.data_type == "s" and libro["Inspecciones"]["B2"].value == "90000002" and libro["Inspecciones"]["G2"].value == "01234567"
 
 
 def test_parametros():

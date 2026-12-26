@@ -38,3 +38,13 @@ def eng(url, monkeypatch):
         db.sembrar(e, prueba=True)
     yield e
     e.dispose()
+
+
+@pytest.fixture
+def base(eng, monkeypatch, tmp_path):
+    """Base con datos de prueba conectada a la app, y las fotos en una carpeta temporal."""
+    from core import almacen
+    monkeypatch.setattr(db, "engine", lambda: eng)
+    monkeypatch.setattr(db, "es_local", lambda: True)
+    monkeypatch.setattr(almacen, "LOCAL", tmp_path / "fotos")
+    return tmp_path / "fotos"

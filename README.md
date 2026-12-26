@@ -2,21 +2,52 @@
 
 App web (Streamlit) para que inspectores de empresas contratistas registren inspecciones de equipos desde el celular.
 
-**Avance:** etapa 2 de 7 (base de datos y reglas). Todavía no hay pantallas.
+**Avance:** etapas 1 a 6 de 7. Falta publicarla y hacer el piloto.
 
-## Base de datos
-- `core/db.py`: 11 tablas, conexión, parámetros iniciales y protección (RLS).
-- Sin configurar nada usa SQLite en `data/inspecciones.db`, con los datos ficticios de `seed/` y el administrador
-  `admin@prueba.local` / `prueba123`.
-- En Postgres no se cargan datos de prueba. El primer administrador sale de `[admin]` en Secrets
-  (ver `.streamlit/secrets.toml.example`).
+## Probar en la PC
+```
+pip install -r requirements.txt
+streamlit run app.py
+```
+Sin configurar nada usa SQLite en `data/inspecciones.db`, guarda las fotos en `data/fotos/` y carga los datos ficticios
+de `seed/`. Inspector de prueba: DNI `01234567`. Administrador: `admin@prueba.local`, clave `prueba123`.
 
-## Reglas
-`core/reglas.py`: inspecciones que cuentan en el mes, avance, semáforo, etiquetas y faltantes para enviar.
+## Cargar datos (Administración)
+Empresas, inspectores, equipos, plantillas y tareas se editan en tablas, donde también se pueden pegar celdas de Excel.
+Además se cargan desde un archivo `.xlsx`; cada pestaña ofrece un modelo para descargar.
+
+| Archivo | Columnas | Qué hace |
+|---|---|---|
+| Empresas | nombre, ruc, codigo, activo | Agrega, o actualiza si el nombre existe |
+| Inspectores | dni, nombre, puesto, empresa, activo | Agrega, o actualiza si el DNI existe |
+| Equipos | codigo, nombre, empresa, plantilla, activo | Agrega, o actualiza si el código existe |
+| Checklist por tipo | plantilla, orden, descripcion | Reemplaza el checklist de cada plantilla del archivo; crea las que falten |
+| Checklist de un equipo | orden, descripcion | Crea o reemplaza la plantilla propia de ese equipo |
+
+Si una fila tiene un error, no se guarda ninguna y se indica qué corregir. El DNI va en formato Texto.
+
+## Estructura
+```
+app.py                navegación y estilos
+core/db.py            tablas, conexión, protección (RLS) y datos iniciales
+core/auth.py          ingreso con DNI y del administrador
+core/reglas.py        inspecciones del mes, avance, semáforo, etiquetas y faltantes
+core/borrador.py      iniciar, guardar respuestas y fotos, descartar y enviar
+core/fotos.py         fecha, tamaño y texto sobre la foto
+core/almacen.py       bucket de Supabase o carpeta local
+core/administrar.py   tablas editables, cargas desde Excel, asignaciones y resultados
+core/vista.py         piezas de pantalla compartidas
+paginas/              portada, bienvenida, checklist, conformidad y administracion
+```
+Para mostrar un logo en la portada, guárdelo como `assets/logo.png`.
+
+## Publicar
+En Postgres no se cargan datos de prueba. El primer administrador sale de `[admin]` en Secrets y debe cambiar su clave al
+entrar. Las fotos necesitan `[storage]` (ver `.streamlit/secrets.toml.example`).
 
 ## Pruebas
 ```
-pip install -r requirements.txt pytest
+pip install pytest
 pytest
 ```
 Para probar también en Postgres, defina `PRUEBA_PG_URL` con una base local desechable: las pruebas borran su contenido.

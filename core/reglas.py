@@ -29,7 +29,9 @@ ORDER BY CASE WHEN i.estado = 'Pendiente' THEN 0 ELSE 1 END, i.fecha_limite, i.i
 
 def inspecciones_mes(inspector_id: int, hoy: date):
     ini, fin = limites_mes(hoy)
-    return db.leer(SQL_MES, insp=inspector_id, ini=ini, fin=fin, ini_dt=datetime.fromisoformat(ini))
+    df = db.leer(SQL_MES, insp=inspector_id, ini=ini, fin=fin, ini_dt=datetime.fromisoformat(ini))
+    df["borrador"] = df["iniciada"].notna()
+    return df
 
 
 def avance(realizadas: int, total: int) -> int:
@@ -46,7 +48,8 @@ def resumen(lista) -> dict:
     """Avance y semáforo de lo que devuelve inspecciones_mes. Lo usan las páginas 2 y 4, para que coincidan."""
     total, realizadas = len(lista), int((lista["estado"] == "Realizada").sum())
     pct = avance(realizadas, total)
-    color = semaforo(pct, total, int(db.parametro("corte_amarillo", "50")), int(db.parametro("corte_verde", "90")))
+    p = db.parametros_todos()
+    color = semaforo(pct, total, int(p["corte_amarillo"]), int(p["corte_verde"]))
     return {"realizadas": realizadas, "total": total, "pct": pct, "semaforo": color}
 
 

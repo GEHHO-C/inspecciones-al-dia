@@ -87,3 +87,10 @@ def test_resumen_usa_los_cortes_de_parametros(mes):
 def test_resumen_sin_asignaciones(mes):
     assert reglas.resumen(reglas.inspecciones_mes(1, HOY)) == {
         "realizadas": 0, "total": 0, "pct": 0, "semaforo": "Sin asignaciones"}
+
+
+def test_borrador_solo_en_la_iniciada(mes):
+    mes("2026-12-10")
+    mes("2026-12-11")
+    db.ejecutar(db.inspecciones.update().where(db.inspecciones.c.fecha_limite == "2026-12-10").values(iniciada=db.ahora()))
+    assert reglas.inspecciones_mes(1, HOY)["borrador"].tolist() == [True, False]

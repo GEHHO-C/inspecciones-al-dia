@@ -13,8 +13,6 @@ import streamlit as st
 from sqlalchemy import (Boolean, CheckConstraint, Column, DateTime, Float, ForeignKey, Integer, MetaData, String,
                         Table, Text, UniqueConstraint, create_engine, event, func, select, text)
 
-from core.auth import hash_pin
-
 TZ = ZoneInfo("America/Lima")
 RAIZ = Path(__file__).resolve().parent.parent
 md = MetaData()
@@ -225,6 +223,10 @@ def ejecutar(stmt):
         return c.execute(stmt)
 
 
+def parametros_todos():
+    return dict(leer("SELECT clave, valor FROM parametros").itertuples(index=False, name=None))
+
+
 def parametro(clave, defecto=""):
     df = leer("SELECT valor FROM parametros WHERE clave = :c", c=clave)
     return defecto if df.empty else str(df["valor"].iloc[0])
@@ -249,6 +251,7 @@ def sembrar(eng, prueba=False):
 
 
 def _sembrar_admin(c, prueba):
+    from core.auth import hash_pin
     correo, clave = secreto("admin", "correo"), secreto("admin", "clave_inicial")
     nombre = secreto("admin", "nombre") or "Administrador"
     if not (correo and clave):

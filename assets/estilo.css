@@ -33,7 +33,7 @@ button[kind^="primary"]:not(:disabled):is(:hover,:focus-visible,:active){backgro
 /* Etiquetas de estado y semáforo */
 .marca{display:inline-block;font-size:.9rem;font-weight:700;padding:3px 14px;border-radius:999px}
 .verde{background:#1a7340;color:#fff}.amarillo{background:#ffde21;color:#24303e}
-.rojo{background:#c0271a;color:#fff}.gris{background:#dfe3e7;color:#24303e}.azul{background:#cfe0f3;color:#173f6b}
+.rojo{background:#c0271a;color:#fff}.gris{background:#dfe3e7;color:#24303e}.hecha{background:var(--azul);color:#fff}
 
 /* Avance de la semana */
 .avance{background:var(--azul);color:#fff;border-radius:12px;padding:18px 20px 20px;margin-bottom:1rem}

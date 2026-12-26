@@ -106,13 +106,14 @@ const lunes = () => {
   return [ini, ini + 7 * 86400_000].map((x) => new Date(x).toISOString().slice(0, 10));
 };
 
-function etiqueta(i, r) {  // core/reglas.etiqueta, más lo que está en este celular
+function etiqueta(i, r) {  // core/reglas: etiqueta y color_etiqueta, más lo que está en este celular
   if (r?.estado === "porEnviar") return ["Por enviar", "azul"];
   if (r?.estado === "conError") return ["No se pudo enviar", "rojo"];
   if (r?.resultado === "No disponible") return ["En revisión", "gris"];
-  if (i.estado === "Realizada" || r?.estado === "enviado") return ["Realizada", "verde"];
-  if (i.fecha_limite < ahora().slice(0, 10)) return ["Vencida", "rojo"];
-  return r || i.borrador ? ["En curso", "azul"] : ["Pendiente", "gris"];
+  if (i.estado === "Realizada" || r?.estado === "enviado") return ["Realizada", "hecha"];
+  const hoy = ahora().slice(0, 10);
+  if (i.fecha_limite < hoy) return ["Vencida", "rojo"];
+  return [r || i.borrador ? "En curso" : "Pendiente", i.fecha_limite === hoy ? "amarillo" : "verde"];
 }
 
 async function lista() {
@@ -382,7 +383,7 @@ async function sincronizar(pedido = false) {
 addEventListener("online", () => { verRed(); sincronizar(); });
 addEventListener("offline", verRed);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { verRed(); sincronizar(); } });
-setInterval(() => { if (!document.hidden && navigator.onLine) sincronizar(); }, 120_000);
+setInterval(() => { if (!document.hidden) sincronizar(); }, 120_000);
 canal.onmessage = () => { if (yo && vista && vista !== checklist && vista !== ingreso) vista(); };
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); instalar = e; if (vista === ingreso || vista === lista) vista(); });
 addEventListener("popstate", () => { if (yo && vista !== lista) ir(lista); });

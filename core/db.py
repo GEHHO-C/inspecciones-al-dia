@@ -217,7 +217,7 @@ def hoy():
 
 def leer(sql, **params):
     with engine().connect() as c:
-        return pd.read_sql(text(sql), c, params=params)
+        return pd.read_sql(text(sql) if isinstance(sql, str) else sql, c, params=params)
 
 
 def ejecutar(stmt):

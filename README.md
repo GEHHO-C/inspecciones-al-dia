@@ -2,7 +2,7 @@
 
 App web (Streamlit) para que inspectores de empresas contratistas registren inspecciones de equipos desde el celular.
 
-**Avance:** etapa 1 de 7 (base de datos). Todavía no hay pantallas.
+**Avance:** etapa 2 de 7 (base de datos y reglas). Todavía no hay pantallas.
 
 ## Base de datos
 - `core/db.py`: 11 tablas, conexión, parámetros iniciales y protección (RLS).
@@ -10,6 +10,9 @@ App web (Streamlit) para que inspectores de empresas contratistas registren insp
   `admin@prueba.local` / `prueba123`.
 - En Postgres no se cargan datos de prueba. El primer administrador sale de `[admin]` en Secrets
   (ver `.streamlit/secrets.toml.example`).
+
+## Reglas
+`core/reglas.py`: inspecciones que cuentan en el mes, avance, semáforo, etiquetas y faltantes para enviar.
 
 ## Pruebas
 ```

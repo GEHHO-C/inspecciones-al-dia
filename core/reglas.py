@@ -66,6 +66,14 @@ def etiqueta(estado: str, fecha_limite: str, con_borrador: bool, hoy: date) -> s
     return "En curso" if con_borrador else "Pendiente"
 
 
+def color_etiqueta(estado: str, fecha_limite: str, hoy: date) -> str:
+    """Sin realizar, según su fecha: rojo si ya pasó, amarillo si es hoy, verde si es después. Realizada, azul oscuro."""
+    if estado == "Realizada":
+        return "hecha"
+    dia = hoy.isoformat()
+    return "rojo" if fecha_limite < dia else "amarillo" if fecha_limite == dia else "verde"
+
+
 def faltantes(tareas, respuestas, fotos_tarea, n_prueba) -> list[str]:
     """tareas: ids de tarea; respuestas: {tarea_id: resultado}; fotos_tarea: ids de tarea con foto."""
     f = []

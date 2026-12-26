@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 from sqlalchemy import insert
@@ -96,3 +96,9 @@ def test_borrador_solo_en_la_iniciada(semana):
     semana("2026-12-16")
     db.ejecutar(db.inspecciones.update().where(db.inspecciones.c.fecha_limite == "2026-12-15").values(iniciada=db.ahora()))
     assert reglas.inspecciones_semana(1, HOY)["borrador"].tolist() == [True, False]
+
+
+@pytest.mark.parametrize("estado, dias, color", [("Pendiente", -1, "rojo"), ("Pendiente", 0, "amarillo"), ("Pendiente", 1, "verde"),
+                                                 ("Realizada", -1, "hecha"), ("Realizada", 0, "hecha")])
+def test_color_de_la_etiqueta_segun_la_fecha(estado, dias, color):
+    assert reglas.color_etiqueta(estado, (HOY + timedelta(days=dias)).isoformat(), HOY) == color

@@ -6,16 +6,15 @@ import streamlit as st
 
 from core import db
 
-COLOR = {"Verde": "verde", "Amarillo": "amarillo", "Rojo": "rojo", "Sin asignaciones": "gris",
-         "Pendiente": "gris", "Vencida": "rojo", "En curso": "azul", "Realizada": "verde"}
+SEMAFORO = {"Verde": "verde", "Amarillo": "amarillo", "Rojo": "rojo", "Sin asignaciones": "gris"}
 
 
-def _marca(texto: str) -> str:
-    return f'<span class="marca {COLOR[texto]}">{texto}</span>'
+def _marca(texto: str, color: str) -> str:
+    return f'<span class="marca {color}">{texto}</span>'
 
 
-def marca(texto: str):
-    st.markdown(_marca(texto), unsafe_allow_html=True)
+def marca(texto: str, color: str):
+    st.markdown(_marca(texto, color), unsafe_allow_html=True)
 
 
 def fondo(archivo: str):
@@ -67,5 +66,5 @@ def avance(r: dict):
     """Porcentaje, barra, conteo y semáforo."""
     st.markdown(f"""<div class="avance"><div class="pct">{r["pct"]} %</div>
 <div class="barra"><i style="width:{r["pct"]}%"></i></div>
-<div class="fila"><span>{r["realizadas"]} de {r["total"]} realizadas</span>{_marca(r["semaforo"])}</div></div>""",
+<div class="fila"><span>{r["realizadas"]} de {r["total"]} realizadas</span>{_marca(r["semaforo"], SEMAFORO[r["semaforo"]])}</div></div>""",
                 unsafe_allow_html=True)

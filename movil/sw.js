@@ -1,7 +1,7 @@
 /* Guarda la app en el celular para abrirla sin internet y envía lo pendiente cuando vuelve la señal. */
 "use strict";
 importScripts("datos.js");
-const VERSION = "1cf75fdb83b9";  // la pone herramientas/sellar_movil.py; al cambiar, los celulares descargan la versión nueva
+const VERSION = "88a40efa3859";  // la pone herramientas/sellar_movil.py; al cambiar, los celulares descargan la versión nueva
 const ARCHIVOS = ["/", "estilo.css", "datos.js", "fotos.js", "app.js", "manifest.json", "logo.png", "fondo.webp",
   "icono-192.png", "icono-512.png"];
 

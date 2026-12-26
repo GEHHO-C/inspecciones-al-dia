@@ -30,7 +30,7 @@ input,textarea{font:inherit;color:inherit;width:100%;min-height:48px;padding:10p
 .tarjeta>div:empty,main>div:empty{display:none}
 .marca{justify-self:start;display:inline-block;font-size:14px;font-weight:700;padding:3px 14px;border-radius:99px}
 .verde{background:#1a7340;color:#fff}.amarillo{background:#ffde21;color:var(--azul)}.rojo{background:#c0271a;color:#fff}
-.gris{background:#dfe3e7;color:var(--azul)}.azul{background:#cfe0f3;color:#173f6b}
+.gris{background:#dfe3e7;color:var(--azul)}.azul{background:#cfe0f3;color:#173f6b}.hecha{background:var(--azul);color:#fff}
 .aviso{padding:14px 16px;border-radius:8px;background:#fff6d6;color:#4d3800}
 .aviso.error{background:#fdeceb;color:#8a1f14}.aviso.bien{background:#e5f5ea;color:#12502d}.aviso.info{background:#e4eef9;color:#173f6b}
 .aviso ul{padding-left:20px;margin-top:6px}

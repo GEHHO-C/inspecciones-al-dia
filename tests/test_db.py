@@ -6,7 +6,7 @@ from core import db, reglas
 from core.auth import hash_pin, verificar_pin
 
 TABLAS = {"empresas", "inspectores", "administradores", "plantillas", "tareas", "equipos", "inspecciones",
-          "resultados", "evidencias", "ingresos", "parametros", "ots"}
+          "resultados", "evidencias", "ingresos", "parametros", "ots", "pedidos"}
 
 
 def contar(eng, tabla):
@@ -14,7 +14,7 @@ def contar(eng, tabla):
         return c.execute(select(func.count()).select_from(tabla)).scalar()
 
 
-def test_crea_las_12_tablas(eng):
+def test_crea_las_13_tablas(eng):
     assert set(inspect(eng).get_table_names()) == TABLAS
 
 
@@ -76,6 +76,7 @@ INVALIDOS = {
     "horometro negativo": ("inspecciones", {**INSP, "fecha_limite": "2030-01-01", "horometro": -1}),
     "resultado desconocido": ("resultados", dict(inspeccion_id=1, tarea_id=1, orden=1, descripcion="X",
                                                  resultado="Quizá")),
+    "pedido sin cantidad": ("pedidos", dict(inspeccion_id=1, material="X", cantidad=0, pedido_por=1)),
     "origen desconocido": ("evidencias", dict(inspeccion_id=1, ruta="x", origen="Web", fecha_foto=db.ahora())),
 }
 

@@ -59,7 +59,21 @@ def al_medir(medida, k):
         intentar(borrador.guardar_medidas, {medida: ss[k]})
 
 
+PEDIDO = [f"ped_{campo}_{iid}" for campo in ("codigo", "material", "cantidad")]
+
+
+def al_pedir():
+    if intentar(borrador.agregar_pedido, *(ss.get(k) for k in PEDIDO)):
+        for k in PEDIDO:
+            ss[k] = None
+    else:
+        ss["aviso_pedido"] = ss.pop("aviso")
+
+
 def al_enviar():
+    if any(ss.get(k) for k in PEDIDO):
+        ss["aviso"] = "Tienes un pedido escrito sin agregar. Pulsa Agregar pedido o borra esos datos."
+        return
     ahora = borrador.abrir(iid, insp["id"])  # un compañero pudo guardar algo desde que se mostró la página
 
     def ultimo(k, guardado):
@@ -151,11 +165,11 @@ def fecha_adjunta(datos, n):
 
 @st.dialog("Descartar inspección")
 def confirmar_descartar():
-    st.write("Se borrarán todas las respuestas y fotos de este borrador, también las de tus compañeros. "
+    st.write("Se borrarán todas las respuestas, fotos y pedidos de este borrador, también las de tus compañeros. "
              "No se puede deshacer.")
     if st.button("Sí, descartar", type="primary", width="stretch"):
         if intentar(borrador.descartar):
-            for k in [k for k in ss if str(k).startswith(("res_", "com_", "hor_", "km_", "bd_"))]:
+            for k in [k for k in ss if str(k).startswith(("res_", "com_", "hor_", "km_", "bd_", "ped_"))]:
                 del ss[k]
             cerrar_foto()
             st.switch_page("paginas/bienvenida.py")
@@ -207,6 +221,21 @@ for f in prueba:
         ver_foto(f)
 if len(prueba) < maximo:
     pedir_foto("prueba", None)
+
+st.subheader("Pedidos de materiales (opcional)", anchor=False)
+for f in d["pedidos"]:
+    with st.container(border=True):
+        st.markdown(f"**{vista.cantidad(f['cantidad'])} ×** {vista.literal(f['material'])}")
+        st.caption(" · ".join([vista.literal(f["codigo"]) if f["codigo"] else "Sin código", f"Pedido por {f['quien']}"]))
+        st.button("Quitar pedido", key=f"quitar_pedido_{f['id']}", icon=":material/delete:", width="stretch",
+                  on_click=intentar, args=(borrador.quitar_pedido, f["id"]))
+with st.container(border=True):
+    st.text_input("Código SAP / N.º de parte", key=PEDIDO[0], value=None, max_chars=40, placeholder="Si lo conoces")
+    st.text_input("Nombre del material", key=PEDIDO[1], value=None, max_chars=150)
+    st.number_input("Cantidad", key=PEDIDO[2], value=None, min_value=0.0, step=1.0, format="%g")
+    if ss.get("aviso_pedido"):
+        st.error(ss.pop("aviso_pedido"))
+    st.button("Agregar pedido", icon=":material/add_shopping_cart:", width="stretch", on_click=al_pedir)
 
 falta = borrador.faltantes(d)
 if falta:

@@ -357,6 +357,11 @@ def resultados():
                  column_order=["orden", "descripcion", "resultado", "comentario"],
                  column_config={"orden": "Orden", "descripcion": "Tarea", "resultado": "Resultado",
                                 "comentario": "Comentario"})
+    suyos = adm.pedidos(f["id"])
+    if len(suyos):
+        st.markdown("**Pedidos de materiales**")
+        st.dataframe(suyos, hide_index=True, width="stretch", column_order=["codigo", "material", "cantidad", "pedido_por"],
+                     column_config=PEDIDO_COLUMNAS)
     de = tareas.set_index("tarea_id")["descripcion"]
     for e in evidencias.itertuples():
         imagen = almacen.mostrar(e.ruta)
@@ -365,6 +370,33 @@ def resultados():
             st.image(imagen, caption=titulo, width=480)
         else:
             st.warning(f"No se pudo mostrar: {titulo}")
+
+
+PEDIDO_COLUMNAS = {**adm.PEDIDOS, "cantidad": st.column_config.NumberColumn("Cantidad", format="%g"),
+                   "creado": st.column_config.DatetimeColumn("Fecha", format="DD/MM/YYYY HH:mm")}
+
+
+def pedidos():
+    df = adm.pedidos()
+    if df.empty:
+        st.info("Todavía no hay pedidos. Los trabajadores los agregan al llenar el checklist.")
+        return
+    buscado = st.text_input("Buscar material, código u OT").strip()
+    if buscado:
+        df = df[df[["material", "codigo", "ot"]].fillna("").apply(
+            lambda c: c.str.contains(buscado, case=False, regex=False)).any(axis=1)]
+    df["mes"] = df["creado"].dt.strftime("%Y-%m")
+    columnas = st.columns(2)
+    for n, (col, titulo) in enumerate((("empresa", "Empresa"), ("equipo", "Equipo"), ("mes", "Mes"),
+                                       ("inspeccion", "Inspección"))):
+        v = columnas[n % 2].selectbox(titulo, ["Todos", *sorted(df[col].unique(), reverse=col == "mes")],
+                                      key=f"pedidos_{col}")
+        if v != "Todos":
+            df = df[df[col] == v]
+    st.caption(f"{len(df)} pedidos. «En curso» significa que la inspección todavía no se envía, y el pedido puede cambiar.")
+    st.download_button("Descargar en Excel", lambda: adm.excel_pedidos(df), f"pedidos_{db.hoy()}.xlsx", XLSX,
+                       icon=":material/download:", on_click="ignore", disabled=df.empty)
+    st.dataframe(df, hide_index=True, width="stretch", column_order=list(adm.PEDIDOS), column_config=PEDIDO_COLUMNAS)
 
 
 def parametros():
@@ -407,7 +439,8 @@ with st.container():  # siempre presente: si apareciera y desapareciera, los des
         st.success(ss.pop("hecho"))
 
 PESTANAS = {"OT de la semana": ordenes, "Inspectores y empresas": personas, "Equipos": equipos,
-            "Modelos y checklists": checklists, "Resultados": resultados, "Parámetros": parametros}
+            "Modelos y checklists": checklists, "Resultados": resultados, "Pedidos": pedidos,
+            "Parámetros": parametros}
 for pestana, contenido in zip(st.tabs(list(PESTANAS), key="pestana", on_change="rerun"), PESTANAS.values()):
     if pestana.open:  # solo se consulta la pestaña que se ve
         with pestana:

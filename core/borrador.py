@@ -9,7 +9,7 @@ from sqlalchemy import delete, func, insert, select, update
 
 from core import almacen, db, fotos, reglas
 
-I, R, E = db.inspecciones, db.resultados, db.evidencias
+I, R, E, P = db.inspecciones, db.resultados, db.evidencias, db.pedidos
 
 
 class NoDisponible(Exception):
@@ -42,7 +42,7 @@ def _abierta(c, insp_id, inspector_id):
 
 
 def abrir(insp_id, inspector_id):
-    """Inspección con su equipo, sus tareas y sus fotos, o None si no es de la empresa de ese inspector."""
+    """Inspección con su equipo, sus tareas, sus fotos y sus pedidos, o None si no es de la empresa de ese inspector."""
     q, p, ot = db.equipos, db.plantillas, db.ots
     inicio, envio = db.inspectores.alias(), db.inspectores.alias()
     with db.engine().connect() as c:
@@ -61,6 +61,10 @@ def abrir(insp_id, inspector_id):
                                                   .order_by(R.c.orden, R.c.id)).mappings()]
         d["fotos"] = [dict(x) for x in c.execute(select(E).where(E.c.inspeccion_id == insp_id)
                                                  .order_by(E.c.id)).mappings()]
+        quien = db.inspectores
+        d["pedidos"] = [dict(x) for x in c.execute(
+            select(P, quien.c.nombre.label("quien")).join(quien, quien.c.id == P.c.pedido_por)
+            .where(P.c.inspeccion_id == insp_id).order_by(P.c.id)).mappings()]
     return d
 
 
@@ -171,14 +175,36 @@ def quitar_foto(insp_id, inspector_id, foto_id):
     almacen.borrar(rutas)
 
 
+def agregar_pedido(insp_id, inspector_id, codigo, material, cantidad):
+    """El código puede faltar; el material y la cantidad, no."""
+    codigo, material = (codigo or "").strip(), (material or "").strip()
+    if not material:
+        raise Incompleta("Escribe el nombre del material.")
+    if not cantidad or cantidad <= 0:
+        raise Incompleta("La cantidad debe ser mayor que 0.")
+    if len(codigo) > 40 or len(material) > 150:
+        raise Incompleta("El código admite hasta 40 caracteres y el material, hasta 150.")
+    with db.engine().begin() as c:
+        _abierta(c, insp_id, inspector_id)
+        c.execute(insert(P).values(inspeccion_id=insp_id, codigo=codigo or None, material=material, cantidad=cantidad,
+                                   pedido_por=inspector_id, creado=db.ahora()))
+
+
+def quitar_pedido(insp_id, inspector_id, pedido_id):
+    with db.engine().begin() as c:
+        _abierta(c, insp_id, inspector_id)
+        c.execute(delete(P).where(P.c.id == pedido_id, P.c.inspeccion_id == insp_id))
+
+
 def descartar(insp_id, inspector_id):
-    """Borra respuestas, fotos y medidas: la inspección vuelve a estar sin iniciar. Solo puede quien la inició."""
+    """Borra respuestas, fotos, pedidos y medidas: la inspección vuelve a estar sin iniciar. Solo puede quien la inició."""
     with db.engine().begin() as c:
         f = _abierta(c, insp_id, inspector_id)
         if f["iniciada"] and f["iniciada_por"] != inspector_id:
             raise Incompleta("Solo puede descartarla quien la inició.")
         rutas = c.execute(select(E.c.ruta).where(E.c.inspeccion_id == insp_id)).scalars().all()
         c.execute(delete(E).where(E.c.inspeccion_id == insp_id))
+        c.execute(delete(P).where(P.c.inspeccion_id == insp_id))
         c.execute(delete(R).where(R.c.inspeccion_id == insp_id))
         c.execute(update(I).where(I.c.id == insp_id).values(iniciada=None, iniciada_por=None, horometro=None, kilometraje=None))
     almacen.borrar(rutas)

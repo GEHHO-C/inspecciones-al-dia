@@ -1,6 +1,7 @@
-"""Inspección del inspector: iniciar, guardar cada respuesta y foto al momento, descartar y enviar.
+"""Inspección: iniciar, guardar cada respuesta y foto al momento, descartar y enviar.
 
-Todas las funciones comprueban que la inspección sea del inspector, y las que guardan, que siga Pendiente.
+La inspección es de la empresa: cualquiera de sus trabajadores la inicia, la continúa o la envía, y todos comparten el
+mismo borrador. Todas las funciones comprueban que sea de la empresa del inspector, y las que guardan, que siga Pendiente.
 """
 import secrets
 
@@ -12,16 +13,21 @@ I, R, E = db.inspecciones, db.resultados, db.evidencias
 
 
 class NoDisponible(Exception):
-    """La inspección no es del inspector, no existe o ya fue realizada."""
+    """La inspección no es de su empresa, no existe o ya fue realizada."""
 
 
 class Incompleta(Exception):
     """No se puede guardar o enviar; el mensaje dice por qué."""
 
 
+def _de_su_empresa(inspector_id):
+    n = db.inspectores
+    return I.c.empresa_id == select(n.c.empresa_id).where(n.c.id == inspector_id).scalar_subquery()
+
+
 def _bloquear(c, insp_id, inspector_id):
     """Fila de la inspección, reservada hasta terminar la transacción."""
-    f = c.execute(select(I).where(I.c.id == insp_id, I.c.inspector_id == inspector_id)
+    f = c.execute(select(I).where(I.c.id == insp_id, _de_su_empresa(inspector_id))
                   .with_for_update()).mappings().first()
     if not f:
         raise NoDisponible("Esta inspección no está disponible.")
@@ -36,13 +42,18 @@ def _abierta(c, insp_id, inspector_id):
 
 
 def abrir(insp_id, inspector_id):
-    """Inspección con su equipo, sus tareas y sus fotos, o None si no es de ese inspector."""
-    q, p = db.equipos, db.plantillas
+    """Inspección con su equipo, sus tareas y sus fotos, o None si no es de la empresa de ese inspector."""
+    q, p, ot = db.equipos, db.plantillas, db.ots
+    inicio, envio = db.inspectores.alias(), db.inspectores.alias()
     with db.engine().connect() as c:
-        f = c.execute(select(I, q.c.codigo, q.c.nombre.label("equipo"), p.c.nombre.label("modelo"), db.ots.c.numero.label("ot"))
+        f = c.execute(select(I, q.c.codigo, q.c.nombre.label("equipo"), p.c.nombre.label("modelo"),
+                             ot.c.numero.label("ot"), func.coalesce(ot.c.ubicacion, q.c.ubicacion).label("ubicacion"),
+                             inicio.c.nombre.label("inicio"), envio.c.nombre.label("envio"))
                       .join(q, q.c.id == I.c.equipo_id).join(p, p.c.id == q.c.plantilla_id)
-                      .outerjoin(db.ots, db.ots.c.id == I.c.ot_id)
-                      .where(I.c.id == insp_id, I.c.inspector_id == inspector_id)).mappings().first()
+                      .outerjoin(ot, ot.c.id == I.c.ot_id)
+                      .outerjoin(inicio, inicio.c.id == I.c.iniciada_por)
+                      .outerjoin(envio, envio.c.id == I.c.inspector_id)
+                      .where(I.c.id == insp_id, _de_su_empresa(inspector_id))).mappings().first()
         if not f:
             return None
         d = dict(f)
@@ -61,10 +72,12 @@ def faltantes(d) -> list[str]:
 
 
 def iniciar(insp_id, inspector_id):
-    """Copia las tareas activas de la plantilla. Si ya estaba iniciada, no cambia nada (Continuar)."""
+    """Copia las tareas activas del modelo. Si ya estaba iniciada, aunque sea por otro, no cambia nada (Continuar)."""
     with db.engine().begin() as c:
         f = _abierta(c, insp_id, inspector_id)
-        if f["iniciada"]:
+        # si dos la inician a la vez, solo uno copia las tareas
+        if not c.execute(update(I).where(I.c.id == insp_id, I.c.iniciada.is_(None)).values(
+                iniciada=db.ahora(), iniciada_por=inspector_id)).rowcount:
             return
         t = db.tareas
         lista = c.execute(select(t.c.id, t.c.orden, t.c.descripcion)
@@ -74,7 +87,6 @@ def iniciar(insp_id, inspector_id):
             raise Incompleta("El checklist de este equipo no tiene tareas. Comunícate con tu administrador.")
         c.execute(insert(R), [{"inspeccion_id": insp_id, "tarea_id": i, "orden": o, "descripcion": d}
                               for i, o, d in lista])
-        c.execute(update(I).where(I.c.id == insp_id).values(iniciada=db.ahora()))
 
 
 def responder(insp_id, inspector_id, tarea_id, resultado):
@@ -104,10 +116,11 @@ def comentar(insp_id, inspector_id, tarea_id, texto):
         _guardar_comentarios(c, insp_id, {tarea_id: texto})
 
 
-def guardar_medidas(insp_id, inspector_id, horometro, kilometraje):
+def guardar_medidas(insp_id, inspector_id, medidas):
+    """medidas: {"horometro": valor} o {"kilometraje": valor}, solo lo que cambió, para no pisar lo de un compañero."""
     with db.engine().begin() as c:
         _abierta(c, insp_id, inspector_id)
-        c.execute(update(I).where(I.c.id == insp_id).values(horometro=horometro, kilometraje=kilometraje))
+        c.execute(update(I).where(I.c.id == insp_id).values(**medidas))
 
 
 def agregar_foto(insp_id, inspector_id, tarea_id, datos, origen, fecha_foto):
@@ -118,7 +131,7 @@ def agregar_foto(insp_id, inspector_id, tarea_id, datos, origen, fecha_foto):
     maximo = int(db.parametro("max_fotos_prueba", "5"))
     with db.engine().connect() as c:
         codigo = c.execute(select(db.equipos.c.codigo).join(I, I.c.equipo_id == db.equipos.c.id)
-                           .where(I.c.id == insp_id, I.c.inspector_id == inspector_id)).scalar()
+                           .where(I.c.id == insp_id, _de_su_empresa(inspector_id))).scalar()
     if codigo is None:
         raise NoDisponible("Esta inspección no está disponible.")
     imagen = fotos.preparar(datos, fotos.texto_foto(codigo, fecha_foto, origen))
@@ -159,13 +172,15 @@ def quitar_foto(insp_id, inspector_id, foto_id):
 
 
 def descartar(insp_id, inspector_id):
-    """Borra respuestas, fotos y medidas: la inspección vuelve a estar sin iniciar."""
+    """Borra respuestas, fotos y medidas: la inspección vuelve a estar sin iniciar. Solo puede quien la inició."""
     with db.engine().begin() as c:
-        _abierta(c, insp_id, inspector_id)
+        f = _abierta(c, insp_id, inspector_id)
+        if f["iniciada"] and f["iniciada_por"] != inspector_id:
+            raise Incompleta("Solo puede descartarla quien la inició.")
         rutas = c.execute(select(E.c.ruta).where(E.c.inspeccion_id == insp_id)).scalars().all()
         c.execute(delete(E).where(E.c.inspeccion_id == insp_id))
         c.execute(delete(R).where(R.c.inspeccion_id == insp_id))
-        c.execute(update(I).where(I.c.id == insp_id).values(iniciada=None, horometro=None, kilometraje=None))
+        c.execute(update(I).where(I.c.id == insp_id).values(iniciada=None, iniciada_por=None, horometro=None, kilometraje=None))
     almacen.borrar(rutas)
 
 
@@ -184,5 +199,5 @@ def enviar(insp_id, inspector_id, horometro, kilometraje, comentarios=None) -> b
         if falta:
             raise Incompleta("Falta completar: " + "; ".join(falta) + ".")
         n = c.execute(update(I).where(I.c.id == insp_id, I.c.estado == "Pendiente").values(
-            estado="Realizada", realizada=db.ahora(), horometro=horometro, kilometraje=kilometraje)).rowcount
+            estado="Realizada", realizada=db.ahora(), inspector_id=inspector_id, horometro=horometro, kilometraje=kilometraje)).rowcount
         return n == 1

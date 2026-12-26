@@ -1,6 +1,6 @@
-numero,dni,equipo,fecha_limite
-90000001,01234567,CAM-01,mes anterior
-90000002,01234567,CAM-01,este mes
-90000003,01234567,MON-01,este mes
-90000004,01234567,CAM-01,mes siguiente
-90000005,10000002,CAM-02,este mes
+numero,equipo,fecha_limite
+90000001,CAM-01,semana anterior
+90000002,CAM-01,esta semana
+90000003,MON-01,esta semana
+90000004,CAM-01,semana siguiente
+90000005,CAM-02,esta semana

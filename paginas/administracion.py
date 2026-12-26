@@ -87,66 +87,134 @@ def nombres(tabla):
 
 
 T = st.column_config.TextColumn
+OT_COLUMNAS = {"ot": "OT", "equipo": "Equipo", "empresa": "Empresa", "situacion": "Situación",
+               "fecha_limite": st.column_config.DateColumn("Fecha", format="DD/MM/YYYY", required=True),
+               "unidad": T("Unidad", max_chars=120), "ubicacion": T("Ubicación", max_chars=120)}
 
 
 # ---------- pestañas ----------
+@st.cache_data(max_entries=4, show_spinner="Leyendo el archivo…")
+def leer_programa(datos):
+    return adm.leer_programa(datos)
+
+
+def subir_programa(clave):
+    """Lo leído del archivo elegido, o None."""
+    archivo = st.file_uploader("Archivo Excel del programa", type=["xlsx"], key=f"xl_{clave}_{ss.get('version', 0)}")
+    if not archivo:
+        return None
+    try:
+        return leer_programa(archivo.getvalue())
+    except adm.ConErrores as e:
+        mostrar_errores(e)
+        return None
+
+
+def confirmar_empresas(faltan, clave):
+    """Las empresas nuevas se crean solo si se confirma: podrían estar ya en la app con otro nombre."""
+    if not faltan:
+        return True
+    st.warning(f"No están en la app: {', '.join(faltan)}. Si alguna ya está con otro nombre, cámbiaselo antes en "
+               "Inspectores y empresas; si no, sus trabajadores no verían estas OT.")
+    return st.checkbox("Son empresas nuevas: crearlas", key=f"crear_{clave}_{ss.get('version', 0)}")
+
+
+def cargar_programa():
+    st.caption("Sube tu programa semanal tal como está y elige la semana. Se leen las columnas E.E. Encargada, Equipo, OT, "
+               "FECHA, Unidad y Ubicación. Los equipos que falten se agregan desde la hoja DATOS.")
+    p = subir_programa("programa")
+    if not p:
+        return
+    if not p["semanas"]:
+        st.error("Ninguna hoja tiene las columnas Equipo, OT y FECHA.")
+        return
+    esta = adm.lunes(db.hoy().isoformat())
+    lista = p["semanas"]
+    inicial = next((i for i, x in enumerate(lista) if x["inicio"] == esta), len(lista) - 1)
+    s = lista[st.selectbox("Semana", range(len(lista)), index=inicial, key=f"hoja_{ss.get('version', 0)}",
+                           format_func=lambda i: lista[i]["hoja"] + (
+                               f" · {adm.nombre_semana(lista[i]['inicio'])}" if lista[i]["inicio"] else ""))]
+    notas = [(s["repetidas"], "Repetidas en la hoja; se usa la última fecha"),
+             (s["sin_numero"], "Equipos sin número de OT; no se cargan"),
+             (s["ejecutadas"], "Ya figuran como EJECUTADO; no se cargan")]
+    st.write(f"**{len(s['filas'])} OT por cargar**" + "".join(
+        f"  \n{texto}: {', '.join(cuales)}." for cuales, texto in notas if cuales))
+    if not s["filas"]:
+        return
+    if s["inicio"] and s["inicio"] < esta:
+        st.info("Esta semana ya pasó: lo que cargues aparecerá como vencido hasta que se realice.")
+    st.dataframe(pd.DataFrame(s["filas"]), hide_index=True, width="stretch", height=250,
+                 column_order=["ot", "equipo", "empresa", "fecha_limite", "unidad", "ubicacion"], column_config=OT_COLUMNAS)
+    falta = adm.por_agregar(s["filas"], p["maestro"])
+    if falta["equipos_sin_datos"]:
+        st.error("Estos equipos no están en la app ni en la hoja DATOS: " + ", ".join(falta["equipos_sin_datos"]))
+        return
+    if falta["equipos"]:
+        st.caption(f"Se agregarán {len(falta['equipos'])} equipos desde la hoja DATOS.")
+    listo = confirmar_empresas(falta["empresas"], "programa")
+    if st.button("Cargar esta semana", type="primary", disabled=not listo):
+        try:
+            *r, fuera = adm.cargar_semana(s, p["maestro"], admin["correo"], falta["empresas"])
+        except adm.ConErrores as e:
+            mostrar_errores(e)
+            return
+        if s["inicio"]:
+            ss["semana_ot"] = s["inicio"]
+        avisar(resumen_ots(r) + (f"\n\nEstas OT pendientes de la semana ya no están en la hoja: {', '.join(fuera)}. "
+                                 "Si se anularon, desmarca Activo en la tabla." if fuera else ""))
+
+
 def resumen_ots(r):
     nuevas, cambiadas, omitidas = r
     return (f"OT guardadas: {nuevas} nuevas y {cambiadas} modificadas."
-            + (" No se cambiaron: " + "; ".join(omitidas) + "." if omitidas else ""))
+            + (f"\n\nNo se cambiaron: {', '.join(omitidas)}." if omitidas else ""))
 
 
 def ordenes():
-    st.caption("Cada OT con trabajador crea su inspección, con el checklist del modelo del equipo.")
-    with st.expander("Cargar OT desde Excel", icon=":material/upload_file:"):
-        st.caption("Columnas: ot, equipo (su código), fecha_limite, dni (opcional) y descripcion (opcional). "
-                   "Si la OT ya existe para ese equipo, se actualiza. Una OT con varios equipos lleva una fila por equipo.")
-        st.download_button("Descargar lo actual (sirve de ejemplo)", adm.excel_ots, "ots.xlsx", XLSX, on_click="ignore")
-        fecha = st.date_input("Fecha límite para las filas que no la traen", value=None, format="DD/MM/YYYY")
-        archivo = st.file_uploader("Archivo Excel", type=["xlsx"], key=f"xl_ots_{ss.get('version', 0)}")
-        if archivo and st.button("Cargar OT", type="primary"):
-            try:
-                avisar(resumen_ots(adm.cargar_ots(archivo, admin["correo"], fecha)))
-            except adm.ConErrores as e:
-                mostrar_errores(e)
+    st.caption("Cada OT es la inspección de un equipo. La ven todos los trabajadores de su empresa y comparten el avance.")
+    with st.expander("Cargar el programa semanal", icon=":material/upload_file:"):
+        cargar_programa()
 
-    gente = adm.trabajadores()
-    todas = st.toggle("Mostrar también las realizadas y las desactivadas")
-    df = adm.tabla_ots(todas)
+    esta = adm.lunes(db.hoy().isoformat())
+    opciones = sorted({esta, *adm.semanas()}, reverse=True)
+    if ss.get("semana_ot") not in [None, *opciones]:
+        del ss["semana_ot"]
+    ss.setdefault("semana_ot", esta)
+    inicio = st.selectbox("Semana que se muestra", [*opciones, None], key="semana_ot",
+                          format_func=lambda x: adm.nombre_semana(x) if x else "Todas")
+    aviso_faltas(inicio)
+    todas = st.toggle("Mostrar también las desactivadas")
+    df = adm.tabla_ots(inicio, todas)
     df["fecha_limite"] = pd.to_datetime(df["fecha_limite"])
     codigos = db.leer("SELECT codigo FROM equipos ORDER BY codigo")["codigo"].tolist()
     editado = st.data_editor(
-        df, key=f"ed_ots_{todas}_{ss.get('version', 0)}", num_rows="add", hide_index=True, width="stretch",
-        column_order=["ot", "equipo", "fecha_limite", "trabajador", "situacion", "descripcion", "activo"],
+        df, key=f"ed_ots_{inicio}_{todas}_{ss.get('version', 0)}", num_rows="add", hide_index=True, width="stretch",
+        column_order=["ot", "equipo", "empresa", "fecha_limite", "situacion", "unidad", "ubicacion", "activo"],
         disabled=["situacion"],
-        column_config={"ot": T("OT", required=True, max_chars=20),
+        column_config={**OT_COLUMNAS, "ot": T("OT", required=True, max_chars=20),
                        "equipo": st.column_config.SelectboxColumn("Equipo", options=codigos, required=True),
-                       "fecha_limite": st.column_config.DateColumn("Fecha límite", format="DD/MM/YYYY", required=True),
-                       "trabajador": st.column_config.SelectboxColumn(
-                           "Trabajador", options=sorted({*gente, *df["trabajador"].dropna()})),
-                       "situacion": "Situación", "descripcion": T("Descripción", max_chars=200),
+                       "empresa": st.column_config.SelectboxColumn("Empresa", options=nombres("empresas"),
+                                                                   help="Si la dejas vacía, se usa la del equipo"),
                        "activo": st.column_config.CheckboxColumn("Activo", default=True)})
-    if st.button("Guardar cambios", key="guardar_ots", type="primary"):
+    a, b = st.columns(2)
+    if a.button("Guardar cambios", key="guardar_ots", type="primary", width="stretch"):
         filas = [f for f in editado.to_dict("records") if pd.notna(f.get("id")) or adm._texto(f.get("ot"))]
         try:
             avisar(resumen_ots(adm.guardar_ots(filas, admin["correo"])))
         except adm.ConErrores as e:
             mostrar_errores(e)
-
-    libres = adm.tabla_ots()
-    libres = libres[libres["situacion"] == "Sin trabajador"].set_index("id")
-    if len(libres):
-        st.subheader("Asignar trabajador a varias OT", anchor=False)
-        v = ss.get("version", 0)
-        quien = st.selectbox("Trabajador", list(gente), index=None, placeholder="Elige un trabajador", key=f"quien_{v}")
-        cuales = st.multiselect("OT sin trabajador", libres.index, placeholder="Elige una o varias", key=f"cuales_{v}",
-                                format_func=lambda i: "OT {ot} · {equipo}".format(**libres.loc[i]))
-        if st.button("Asignar", type="primary", disabled=not (quien and cuales)):
-            try:
-                avisar(resumen_ots(adm.repartir(cuales, quien, admin["correo"])))
-            except adm.ConErrores as e:
-                mostrar_errores(e)
+    b.download_button("Descargar en Excel", lambda: adm.excel_ots(inicio), "ot.xlsx", XLSX, on_click="ignore",
+                      width="stretch", disabled=df.empty)
     inspecciones_sin_ot()
+
+
+def aviso_faltas(inicio):
+    """Lo que impediría hacer las inspecciones de la semana."""
+    modelos, empresas = adm.faltas_semana(inicio)
+    if modelos:
+        st.warning(f"Falta cargar el checklist de estos modelos: {', '.join(modelos)}. Sin él no se pueden iniciar sus OT.")
+    if empresas:
+        st.warning(f"Estas empresas tienen OT pero ningún trabajador activo: {', '.join(empresas)}.")
 
 
 def inspecciones_sin_ot():
@@ -156,13 +224,13 @@ def inspecciones_sin_ot():
     st.subheader("Pendientes creadas sin OT", anchor=False)
     df["borrador"] = df["iniciada"].notna()
     df["fecha_limite"] = pd.to_datetime(df["fecha_limite"])
-    st.caption("Son anteriores al uso de OT. Los trabajadores todavía las ven. "
+    st.caption("Son anteriores al uso de OT. Los trabajadores de su empresa todavía las ven. "
                "Marca las que quieras quitar; las que tienen borrador no se pueden quitar.")
     sel = st.dataframe(df, hide_index=True, width="stretch", on_select="rerun", selection_mode="multi-row",
                        key=f"pend_{ss.get('version', 0)}",
                        column_order=["inspector", "empresa", "codigo", "equipo", "fecha_limite", "borrador"],
                        column_config={"fecha_limite": st.column_config.DateColumn("Fecha límite", format="DD/MM/YYYY"),
-                                      "codigo": "Código", "inspector": "Trabajador", "empresa": "Empresa",
+                                      "codigo": "Código", "inspector": "Asignada a", "empresa": "Empresa",
                                       "equipo": "Equipo", "borrador": "Con borrador"}).selection.rows
     if sel and st.button(f"Quitar {len(sel)} seleccionadas"):
         n = adm.quitar(df.iloc[sel]["id"])
@@ -183,7 +251,31 @@ def personas():
     desde_excel("inspectores", "Columnas: dni, nombre, puesto, empresa, activo. Si el DNI ya existe, se actualiza.")
 
 
+def cargar_maestro():
+    st.caption("Lee la hoja DATOS de tu programa: EQUIPO, UNIDAD, EMPRESA RESPONSABLE, FLOTA, ZONA, MODELO y OPERATIVIDAD. "
+               "Los de BAJA quedan inactivos. El nombre del equipo será su flota. Los modelos que falten se crean, y "
+               "después les cargas su checklist.")
+    p = subir_programa("maestro")
+    if not p:
+        return
+    filas = p["maestro"]
+    if not filas:
+        st.error("El archivo no tiene una hoja con las columnas EQUIPO, EMPRESA RESPONSABLE y MODELO.")
+        return
+    faltan = adm.por_agregar(filas=[{**f, "equipo": f["codigo"]} for f in filas], maestro=filas)["empresas"]
+    st.write(f"**{len(filas)} equipos en la hoja DATOS**")
+    listo = confirmar_empresas(faltan, "maestro")
+    if st.button("Cargar equipos", type="primary", disabled=not listo):
+        try:
+            nuevas, cambiadas = adm.cargar_maestro(filas, faltan)
+            avisar(f"Equipos cargados: {nuevas} nuevos y {cambiadas} modificados.")
+        except adm.ConErrores as e:
+            mostrar_errores(e)
+
+
 def equipos():
+    with st.expander("Cargar desde el programa semanal", icon=":material/upload_file:"):
+        cargar_maestro()
     editor("equipos", {"codigo": T("Código", required=True), "nombre": T("Nombre", required=True),
                        "unidad": T("Unidad"), "ubicacion": T("Ubicación"),
                        "empresa": st.column_config.SelectboxColumn("Empresa", options=nombres("empresas"), required=True),
@@ -246,7 +338,7 @@ def resultados():
                        icon=":material/download:", on_click="ignore", disabled=df.empty)
     sel = st.dataframe(df, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
                        column_order=["id", "ot", "realizada", "codigo", "inspector", "empresa", "resultado", "disconformes"],
-                       column_config={"id": "N.º", "ot": "OT", "codigo": "Equipo", "inspector": "Inspector", "empresa": "Empresa",
+                       column_config={"id": "N.º", "ot": "OT", "codigo": "Equipo", "inspector": "Enviada por", "empresa": "Empresa",
                                       "realizada": st.column_config.DatetimeColumn("Enviada", format="DD/MM/YYYY HH:mm"),
                                       "resultado": "Resultado", "disconformes": "Disconformes"}).selection.rows
     if not sel or sel[0] >= len(df):
@@ -256,7 +348,11 @@ def resultados():
     st.subheader(f"N.º {f['id']} · {f['codigo']} · {f['equipo']}", anchor=False)
     medidas = [f"{titulo}: {f[c]:g}" for c, titulo in (("horometro", "Horómetro (h)"), ("kilometraje", "Kilometraje (km)"))
                if pd.notna(f[c])]
-    st.caption(" · ".join([*filter(None, [vista.ot(f["ot"])]), f["inspector"], f"Fecha límite: {vista.fecha(f['fecha_limite'])}", *medidas]))
+    quien = [f"Enviada por {f['inspector']}"]
+    if f["iniciada_por"] and f["iniciada_por"] != f["inspector"]:
+        quien.insert(0, f"Iniciada por {f['iniciada_por']}")
+    st.caption(" · ".join([*filter(None, [vista.ot(f["ot"])]), *quien, f"Programada: {vista.fecha(f['fecha_limite'])}",
+                           *medidas]))
     st.dataframe(tareas, hide_index=True, width="stretch",
                  column_order=["orden", "descripcion", "resultado", "comentario"],
                  column_config={"orden": "Orden", "descripcion": "Tarea", "resultado": "Resultado",

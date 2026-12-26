@@ -22,12 +22,18 @@ Además se cargan desde un archivo `.xlsx`; cada pestaña ofrece un ejemplo para
 | Inspectores | dni, nombre, puesto, empresa, activo | Agrega, o actualiza si el DNI existe |
 | Equipos | codigo, nombre, unidad, ubicacion, empresa, modelo, activo | Agrega, o actualiza si el código existe |
 | Checklist por modelo | modelo, orden, descripcion | Reemplaza el checklist de cada modelo del archivo; crea los que falten |
-| OT de la semana | ot, equipo, fecha_limite, dni, descripcion | Agrega, o actualiza si la OT existe para ese equipo |
 | Checklist de un equipo | orden, descripcion | Crea o reemplaza el checklist propio de ese equipo |
 
-Cada OT con trabajador crea una inspección con el checklist del modelo del equipo; sin trabajador, queda en espera. Si se
-corrige la OT, su inspección pendiente cambia también. Con borrador solo se puede cambiar la fecha o la descripción, y una
-realizada no cambia.
+### Programa semanal de OT
+Se sube el Excel del programa tal como está y se elige la hoja de la semana. Se reconoce la tabla por sus títulos (E.E.
+Encargada, Equipo, OT, FECHA, Unidad, Ubicación), esté donde esté. La hoja DATOS sirve de maestro de equipos.
+
+- Una OT es la inspección de un equipo y pertenece a la empresa encargada. Todos sus trabajadores la ven, cualquiera la
+  inicia, la continúa o la envía, y comparten el avance. Queda registrado quién la inició y quién la envió.
+- El avance es semanal, de lunes a domingo. Las pendientes de semanas anteriores siguen contando hasta que se realizan.
+- Si la misma OT aparece con otra fecha, su inspección se mueve sin duplicarse y conserva lo respondido. Una realizada no
+  cambia. Con respuestas guardadas no se puede cambiar el equipo ni la empresa.
+- No se cargan las filas que dicen EJECUTADO ni las que no tienen número de OT.
 
 En la base, los modelos son la tabla `plantillas`.
 Las columnas opcionales que no vengan en el archivo conservan el valor que ya tenían.
@@ -38,11 +44,11 @@ Si una fila tiene un error, no se guarda ninguna y se indica qué corregir. El D
 app.py                navegación y estilos
 core/db.py            tablas, conexión, protección (RLS) y datos iniciales
 core/auth.py          ingreso con DNI y del administrador
-core/reglas.py        inspecciones del mes, avance, semáforo, etiquetas y faltantes
+core/reglas.py        inspecciones de la semana, avance, semáforo, etiquetas y faltantes
 core/borrador.py      iniciar, guardar respuestas y fotos, descartar y enviar
 core/fotos.py         fecha, tamaño y texto sobre la foto
 core/almacen.py       bucket de Supabase o carpeta local
-core/administrar.py   tablas editables, cargas desde Excel, asignaciones y resultados
+core/administrar.py   tablas editables, cargas desde Excel, programa de OT y resultados
 core/vista.py         piezas de pantalla compartidas
 paginas/              portada, bienvenida, checklist, conformidad y administracion
 ```

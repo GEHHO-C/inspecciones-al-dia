@@ -16,6 +16,10 @@ def ot(numero) -> str:
     return f"OT {numero}" if isinstance(numero, str) else ""
 
 
+def datos(modelo, ubicacion, fecha_limite) -> str:
+    return " · ".join([modelo, *([ubicacion] if isinstance(ubicacion, str) else []), f"Programada: {fecha(fecha_limite)}"])
+
+
 def fecha(iso: str) -> str:
     return f"{date.fromisoformat(iso):%d/%m/%Y}"
 

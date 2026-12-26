@@ -13,6 +13,9 @@ d = borrador.abrir(iid, insp["id"]) if iid else None
 if d and d["estado"] == "Realizada" and ss.get("enviada") == iid:
     st.switch_page("paginas/conformidad.py")
 if not d or d["estado"] == "Realizada" or not d["iniciada"]:
+    if d:
+        ss["aviso"] = (f"{d['envio']} ya envió la inspección de {d['codigo']}." if d["estado"] == "Realizada" else
+                       f"El borrador de {d['codigo']} fue descartado.")
     st.switch_page("paginas/bienvenida.py")
 
 FALLO = "No se pudo guardar. Revisa tu conexión y vuelve a intentarlo."
@@ -31,6 +34,13 @@ def intentar(accion, *args):
     return False
 
 
+def al_dia(k, guardado):
+    """Pone en el control lo que hay en la base cuando cambió: el borrador se comparte con los compañeros."""
+    if k not in ss or ss.get(f"bd_{k}", guardado) != guardado:
+        ss[k] = guardado
+    ss[f"bd_{k}"] = guardado
+
+
 # ---------- acciones de los controles ----------
 def al_responder(tarea_id):
     if not intentar(borrador.responder, tarea_id, ss[f"res_{iid}_{tarea_id}"]):
@@ -44,15 +54,19 @@ def al_comentar(tarea_id):
         intentar(borrador.comentar, tarea_id, ss[f"com_{iid}_{tarea_id}"])
 
 
-def al_medir():
+def al_medir(medida, k):
     if ss.get("enviada") != iid:
-        intentar(borrador.guardar_medidas, ss[f"hor_{iid}"], ss[f"km_{iid}"])
+        intentar(borrador.guardar_medidas, {medida: ss[k]})
 
 
 def al_enviar():
-    comentarios = {t["tarea_id"]: ss[f"com_{iid}_{t['tarea_id']}"] for t in d["tareas"]
-                   if f"com_{iid}_{t['tarea_id']}" in ss}
-    if intentar(borrador.enviar, ss.get(f"hor_{iid}"), ss.get(f"km_{iid}"), comentarios):
+    ahora = borrador.abrir(iid, insp["id"])  # un compañero pudo guardar algo desde que se mostró la página
+
+    def ultimo(k, guardado):
+        return ss[k] if k in ss and ss[k] != ss.get(f"bd_{k}") else guardado
+    comentarios = {t["tarea_id"]: ultimo(f"com_{iid}_{t['tarea_id']}", t["comentario"]) for t in ahora["tareas"]}
+    if intentar(borrador.enviar, ultimo(f"hor_{iid}", ahora["horometro"]), ultimo(f"km_{iid}", ahora["kilometraje"]),
+                comentarios):
         ss["enviada"] = iid
         ss.pop("aviso", None)
 
@@ -137,10 +151,11 @@ def fecha_adjunta(datos, n):
 
 @st.dialog("Descartar inspección")
 def confirmar_descartar():
-    st.write("Se borrarán todas las respuestas y fotos de este borrador. No se puede deshacer.")
+    st.write("Se borrarán todas las respuestas y fotos de este borrador, también las de tus compañeros. "
+             "No se puede deshacer.")
     if st.button("Sí, descartar", type="primary", width="stretch"):
         if intentar(borrador.descartar):
-            for k in [k for k in ss if str(k).startswith(("res_", "com_", "hor_", "km_"))]:
+            for k in [k for k in ss if str(k).startswith(("res_", "com_", "hor_", "km_", "bd_"))]:
                 del ss[k]
             cerrar_foto()
             st.switch_page("paginas/bienvenida.py")
@@ -153,13 +168,16 @@ def confirmar_descartar():
 st.header(f"{d['codigo']} · {d['equipo']}", anchor=False)
 if vista.ot(d["ot"]):
     st.markdown(f"**{vista.ot(d['ot'])}**")
-st.caption(f"{d['modelo']} · Fecha límite: {vista.fecha(d['fecha_limite'])}")
+st.caption(vista.datos(d["modelo"], d["ubicacion"], d["fecha_limite"]))
+suya = d["iniciada_por"] == insp["id"]
+if not suya and d["inicio"]:
+    st.info(f"La inició {d['inicio']}. Lo que respondas se guarda en la misma inspección.")
 
 for i, t in enumerate(d["tareas"], start=1):
     tid = t["tarea_id"]
     with st.container(border=True):
         k = f"res_{iid}_{tid}"
-        ss.setdefault(k, t["resultado"])
+        al_dia(k, t["resultado"])
         st.segmented_control(f"{i}. {t['descripcion']}", ["Conforme", "Disconforme"], key=k, width="stretch",
                              on_change=al_responder, args=(tid,))
         if t["resultado"] == "Disconforme":
@@ -170,14 +188,15 @@ for i, t in enumerate(d["tareas"], start=1):
                 st.markdown("Foto obligatoria")
                 pedir_foto(tid, tid)
             k = f"com_{iid}_{tid}"
-            ss.setdefault(k, t["comentario"] or "")
+            al_dia(k, t["comentario"] or "")
             st.text_area("Comentario (opcional)", key=k, max_chars=500, height=80, on_change=al_comentar, args=(tid,))
 
-ss.setdefault(f"hor_{iid}", d["horometro"])
-ss.setdefault(f"km_{iid}", d["kilometraje"])
-st.number_input("Horómetro (h), opcional", min_value=0.0, step=1.0, format="%.1f", key=f"hor_{iid}", on_change=al_medir)
+al_dia(f"hor_{iid}", d["horometro"])
+al_dia(f"km_{iid}", d["kilometraje"])
+st.number_input("Horómetro (h), opcional", min_value=0.0, step=1.0, format="%.1f", key=f"hor_{iid}",
+                on_change=al_medir, args=("horometro", f"hor_{iid}"))
 st.number_input("Kilometraje (km), opcional", min_value=0.0, step=1.0, format="%.1f", key=f"km_{iid}",
-                on_change=al_medir)
+                on_change=al_medir, args=("kilometraje", f"km_{iid}"))
 
 prueba = [f for f in d["fotos"] if f["tarea_id"] is None]
 maximo = int(db.parametro("max_fotos_prueba", "5"))
@@ -198,5 +217,5 @@ st.button("Enviar inspección", type="primary", width="stretch", disabled=bool(f
 if st.button("Guardar y volver", width="stretch"):
     cerrar_foto()
     st.switch_page("paginas/bienvenida.py")
-if st.button("Descartar", icon=":material/delete:", width="stretch"):
+if suya and st.button("Descartar", icon=":material/delete:", width="stretch"):
     confirmar_descartar()

@@ -7,7 +7,7 @@ from PIL import Image
 
 from core import almacen, borrador, db, fotos
 
-UNO, DOS = 1, 2  # inspectores
+UNO, DOS, COLEGA = 1, 2, 5  # inspectores; COLEGA es de la misma empresa que UNO
 
 
 def jpg(ancho=400, alto=300, exif=None):
@@ -18,7 +18,7 @@ def jpg(ancho=400, alto=300, exif=None):
 
 @pytest.fixture
 def insp(base):
-    """Inspección 2 (CAM-01, este mes, inspector uno) ya iniciada, con 3 tareas."""
+    """Inspección 2 (CAM-01, esta semana, empresa de UNO) ya iniciada, con 3 tareas."""
     borrador.iniciar(2, UNO)
     return 2
 
@@ -58,11 +58,11 @@ def test_iniciar_sin_tareas(base):
     assert borrador.abrir(2, UNO)["iniciada"] is None
 
 
-def test_otro_inspector_no_puede_ver_ni_tocar(insp, base):
+def test_un_inspector_de_otra_empresa_no_puede_ver_ni_tocar(insp, base):
     t = tareas(insp)[0]
     assert borrador.abrir(insp, DOS) is None
     for accion in (lambda: borrador.iniciar(insp, DOS), lambda: borrador.responder(insp, DOS, t, "Conforme"),
-                   lambda: borrador.comentar(insp, DOS, t, "x"), lambda: borrador.guardar_medidas(insp, DOS, 1, 1),
+                   lambda: borrador.comentar(insp, DOS, t, "x"), lambda: borrador.guardar_medidas(insp, DOS, {"horometro": 1}),
                    lambda: foto(insp, quien=DOS), lambda: borrador.quitar_foto(insp, DOS, 1),
                    lambda: borrador.descartar(insp, DOS), lambda: borrador.enviar(insp, DOS, None, None)):
         with pytest.raises(borrador.NoDisponible):
@@ -159,14 +159,54 @@ def test_realizada_no_se_edita(insp):
     t = tareas(insp)[0]
     for accion in (lambda: borrador.iniciar(insp, UNO), lambda: borrador.responder(insp, UNO, t, "Disconforme"),
                    lambda: foto(insp), lambda: borrador.quitar_foto(insp, UNO, 1),
-                   lambda: borrador.guardar_medidas(insp, UNO, 1, 1), lambda: borrador.descartar(insp, UNO)):
+                   lambda: borrador.guardar_medidas(insp, UNO, {"horometro": 1}), lambda: borrador.descartar(insp, UNO)):
         with pytest.raises(borrador.NoDisponible):
             accion()
 
 
+def test_los_de_la_misma_empresa_comparten_el_borrador(insp):
+    borrador.iniciar(insp, COLEGA)  # ya iniciada: continúa la misma
+    ts = tareas(insp)
+    assert len(ts) == 3 and borrador.abrir(insp, COLEGA)["inicio"] == "INSPECTOR DEMO UNO"
+    borrador.responder(insp, UNO, ts[0], "Conforme")
+    borrador.responder(insp, COLEGA, ts[1], "Conforme")
+    borrador.responder(insp, COLEGA, ts[2], "Conforme")
+    foto(insp, quien=COLEGA)
+    borrador.guardar_medidas(insp, COLEGA, {"horometro": 120})
+    borrador.guardar_medidas(insp, UNO, {"kilometraje": 55})
+    d = borrador.abrir(insp, COLEGA)
+    assert (d["horometro"], d["kilometraje"]) == (120, 55)
+    assert borrador.enviar(insp, COLEGA, None, None) is True
+    assert borrador.enviar(insp, UNO, None, None) is False
+    d = borrador.abrir(insp, UNO)
+    assert (d["inicio"], d["envio"]) == ("INSPECTOR DEMO UNO", "INSPECTOR DEMO SIN ASIGNACIONES")
+
+
+def test_solo_descarta_quien_la_inicio(insp):
+    with pytest.raises(borrador.Incompleta, match="quien la inició"):
+        borrador.descartar(insp, COLEGA)
+    assert len(tareas(insp)) == 3
+
+
+def test_dos_companeros_la_inician_a_la_vez(base):
+    barrera = threading.Barrier(2)
+    fallos = []
+
+    def iniciar(quien):
+        barrera.wait()
+        try:
+            borrador.iniciar(2, quien)
+        except Exception as e:  # noqa: BLE001
+            fallos.append(e)
+    hilos = [threading.Thread(target=iniciar, args=(q,)) for q in (UNO, COLEGA)]
+    [h.start() for h in hilos]
+    [h.join() for h in hilos]
+    assert not fallos and len(tareas(2)) == 3
+
+
 def test_descartar_borra_todo_y_se_puede_volver_a_iniciar(insp, base):
     completar(insp)
-    borrador.guardar_medidas(insp, UNO, 1, 2)
+    borrador.guardar_medidas(insp, UNO, {"horometro": 1, "kilometraje": 2})
     borrador.descartar(insp, UNO)
     d = borrador.abrir(insp, UNO)
     assert (d["iniciada"], d["horometro"], d["kilometraje"], d["tareas"], d["fotos"]) == (None, None, None, [], [])

@@ -15,9 +15,10 @@ st.markdown(f"**N.º de registro:** {d['id']}  \n" + (f"**OT:** {d['ot']}  \n" i
             f"**Enviada:** {d['realizada']:%d/%m/%Y a las %H:%M}")
 st.write(f"Gracias, {insp['nombre']}. Tu inspección quedó registrada correctamente.")
 
-vista.avance(reglas.resumen(reglas.inspecciones_mes(insp["id"], db.hoy())))
+st.markdown(f"**Avance de la semana de {insp['empresa']}**")
+vista.avance(reglas.resumen(reglas.inspecciones_semana(insp["empresa_id"], db.hoy())))
 
-if st.button("Volver a mis inspecciones", type="primary", width="stretch"):
+if st.button("Volver a las inspecciones", type="primary", width="stretch"):
     st.switch_page("paginas/bienvenida.py")
 if st.button("Salir", icon=":material/logout:", width="stretch"):
     auth.salir()

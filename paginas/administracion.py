@@ -264,8 +264,9 @@ if auth.usa_clave_inicial(admin):
     st.warning("Antes de continuar, cambia la clave inicial.")
     form_clave()
     st.stop()
-if ss.get("hecho"):
-    st.success(ss.pop("hecho"))
+with st.container():  # siempre presente: si apareciera y desapareciera, los desplegables de abajo se cerrarían
+    if ss.get("hecho"):
+        st.success(ss.pop("hecho"))
 
 PESTANAS = {"Asignaciones": asignaciones, "Inspectores y empresas": personas, "Equipos": equipos,
             "Plantillas y tareas": checklists, "Resultados": resultados, "Parámetros": parametros}

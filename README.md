@@ -13,17 +13,18 @@ Sin configurar nada usa SQLite en `data/inspecciones.db`, guarda las fotos en `d
 de `seed/`. Inspector de prueba: DNI `01234567`. Administrador: `admin@prueba.local`, clave `prueba123`.
 
 ## Cargar datos (Administración)
-Empresas, inspectores, equipos, plantillas y tareas se editan en tablas, donde también se pueden pegar celdas de Excel.
-Además se cargan desde un archivo `.xlsx`; cada pestaña ofrece un modelo para descargar.
+Empresas, inspectores, equipos, modelos y tareas se editan en tablas, donde también se pueden pegar celdas de Excel.
+Además se cargan desde un archivo `.xlsx`; cada pestaña ofrece un ejemplo para descargar.
 
 | Archivo | Columnas | Qué hace |
 |---|---|---|
 | Empresas | nombre, ruc, codigo, activo | Agrega, o actualiza si el nombre existe |
 | Inspectores | dni, nombre, puesto, empresa, activo | Agrega, o actualiza si el DNI existe |
-| Equipos | codigo, nombre, unidad, ubicacion, empresa, plantilla, activo | Agrega, o actualiza si el código existe |
-| Checklist por tipo | plantilla, orden, descripcion | Reemplaza el checklist de cada plantilla del archivo; crea las que falten |
-| Checklist de un equipo | orden, descripcion | Crea o reemplaza la plantilla propia de ese equipo |
+| Equipos | codigo, nombre, unidad, ubicacion, empresa, modelo, activo | Agrega, o actualiza si el código existe |
+| Checklist por modelo | modelo, orden, descripcion | Reemplaza el checklist de cada modelo del archivo; crea los que falten |
+| Checklist de un equipo | orden, descripcion | Crea o reemplaza el checklist propio de ese equipo |
 
+En la base, los modelos son la tabla `plantillas`.
 Las columnas opcionales que no vengan en el archivo conservan el valor que ya tenían.
 Si una fila tiene un error, no se guarda ninguna y se indica qué corregir. El DNI va en formato Texto.
 

@@ -71,7 +71,7 @@ def editor(nombre, columnas):
 def desde_excel(nombre, ayuda):
     with st.expander("Cargar desde Excel", icon=":material/upload_file:"):
         st.caption(ayuda)
-        st.download_button("Descargar lo actual (sirve de modelo)", lambda: adm.excel_tabla(nombre), f"{nombre}.xlsx",
+        st.download_button("Descargar lo actual (sirve de ejemplo)", lambda: adm.excel_tabla(nombre), f"{nombre}.xlsx",
                            XLSX, key=f"modelo_{nombre}", on_click="ignore")
         archivo = st.file_uploader("Archivo Excel", type=["xlsx"], key=f"xl_{nombre}_{ss.get('version', 0)}")
         if archivo and st.button("Cargar", key=f"cargar_{nombre}", type="primary"):
@@ -150,15 +150,15 @@ def equipos():
     editor("equipos", {"codigo": T("Código", required=True), "nombre": T("Nombre", required=True),
                        "unidad": T("Unidad"), "ubicacion": T("Ubicación"),
                        "empresa": st.column_config.SelectboxColumn("Empresa", options=nombres("empresas"), required=True),
-                       "plantilla": st.column_config.SelectboxColumn("Plantilla", options=nombres("plantillas"),
+                       "modelo": st.column_config.SelectboxColumn("Modelo", options=nombres("plantillas"),
                                                                      required=True)})
-    desde_excel("equipos", "Columnas: codigo, nombre, unidad (opcional), ubicacion (opcional), empresa, plantilla, activo. "
+    desde_excel("equipos", "Columnas: codigo, nombre, unidad (opcional), ubicacion (opcional), empresa, modelo, activo. "
                 "Si el código ya existe, se actualiza.")
 
 
 def checklists():
     st.subheader("Cargar checklist desde Excel", anchor=False)
-    modo = st.segmented_control("Para", ["Por tipo de equipo", "Para un equipo"], default="Por tipo de equipo",
+    modo = st.segmented_control("Para", ["Por modelo", "Para un equipo"], default="Por modelo",
                                 required=True)
     un_equipo = modo == "Para un equipo"
     equipo_id = None
@@ -166,12 +166,12 @@ def checklists():
         lista = db.leer("SELECT id, codigo, nombre FROM equipos WHERE activo ORDER BY codigo").set_index("id")
         equipo_id = st.selectbox("Equipo", lista.index, index=None, placeholder="Elige un equipo",
                                  format_func=lambda i: "{codigo} · {nombre}".format(**lista.loc[i]))
-        st.caption("Columnas: orden (opcional) y descripcion. El equipo tendrá su propia plantilla, y los demás no cambian.")
+        st.caption("Columnas: orden (opcional) y descripcion. Se crea un modelo propio para ese equipo, y los demás no cambian.")
     else:
-        st.caption("Columnas: plantilla, orden (opcional) y descripcion. Las plantillas que no existan se crean.")
+        st.caption("Columnas: modelo, orden (opcional) y descripcion. Los modelos que no existan se crean.")
     st.caption("El archivo reemplaza el checklist completo: las tareas que no estén en él se desactivan. "
                "Las inspecciones ya iniciadas no cambian.")
-    st.download_button("Descargar modelo", adm.modelo_checklist(un_equipo), "checklist.xlsx", XLSX, on_click="ignore")
+    st.download_button("Descargar Excel de ejemplo", adm.modelo_checklist(un_equipo), "checklist.xlsx", XLSX, on_click="ignore")
     archivo = st.file_uploader("Archivo Excel", type=["xlsx"], key=f"xl_check_{ss.get('version', 0)}")
     if archivo and st.button("Cargar checklist", type="primary", disabled=un_equipo and not equipo_id):
         try:
@@ -180,10 +180,10 @@ def checklists():
         except adm.ConErrores as e:
             mostrar_errores(e)
 
-    st.subheader("Plantillas", anchor=False)
+    st.subheader("Modelos", anchor=False)
     editor("plantillas", {"nombre": T("Nombre", required=True), "tipo_equipo": T("Tipo de equipo")})
     st.subheader("Tareas", anchor=False)
-    editor("tareas", {"plantilla": st.column_config.SelectboxColumn("Plantilla", options=nombres("plantillas"),
+    editor("tareas", {"modelo": st.column_config.SelectboxColumn("Modelo", options=nombres("plantillas"),
                                                                     required=True),
                       "orden": st.column_config.NumberColumn("Orden", min_value=1, step=1, required=True),
                       "descripcion": T("Descripción", required=True, width="large")})
@@ -271,7 +271,7 @@ with st.container():  # siempre presente: si apareciera y desapareciera, los des
         st.success(ss.pop("hecho"))
 
 PESTANAS = {"Asignaciones": asignaciones, "Inspectores y empresas": personas, "Equipos": equipos,
-            "Plantillas y tareas": checklists, "Resultados": resultados, "Parámetros": parametros}
+            "Modelos y checklists": checklists, "Resultados": resultados, "Parámetros": parametros}
 for pestana, contenido in zip(st.tabs(list(PESTANAS), key="pestana", on_change="rerun"), PESTANAS.values()):
     if pestana.open:  # solo se consulta la pestaña que se ve
         with pestana:

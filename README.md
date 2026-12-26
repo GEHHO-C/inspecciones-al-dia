@@ -57,7 +57,7 @@ core/administrar.py   tablas editables, cargas desde Excel, programa de OT y res
 core/vista.py         piezas de pantalla compartidas
 paginas/              portada, bienvenida, checklist, conformidad y administracion
 ```
-Para mostrar un logo en la portada, guárdelo como `assets/logo.png`.
+El logo y las fotos de fondo están en `assets/`; los colores, en `.streamlit/config.toml` y `assets/estilo.css`.
 
 ## Publicar
 En Postgres no se cargan datos de prueba. El primer administrador sale de `[admin]` en Secrets y debe cambiar su clave al

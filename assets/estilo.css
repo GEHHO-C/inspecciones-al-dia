@@ -1,0 +1,46 @@
+/* Colores de Volcan: azul #24303e, blanco y anaranjado. El anaranjado es solo para las acciones principales;
+   el semáforo usa verde, amarillo y rojo plenos para que no se confunda con él. */
+:root{--azul:#24303e;--naranja:#f58220;--naranja-fuerte:#ffa04d}
+
+/* Barra superior con el logo */
+[data-testid="stHeader"]{background:var(--azul)}
+[data-testid="stHeader"] button,[data-testid="stHeader"] a,[data-testid="stHeader"] span{color:#fff}
+[data-testid="stHeaderLogo"]{height:38px;max-width:none;margin:0}
+[data-testid="stMainBlockContainer"]{padding-top:5rem;padding-bottom:4rem}
+h1{font-size:clamp(1.9rem,7vw,2.75rem) !important}
+h2{font-size:clamp(1.55rem,6vw,2.1rem) !important}
+
+/* Botones: anaranjado con letra azul (contraste 5,2 a 1) */
+.stButton button,.stFormSubmitButton button,.stDownloadButton button{min-height:48px}
+[data-testid="stButtonGroup"] button{min-height:48px}
+button[kind^="primary"]:not(:disabled){background:var(--naranja);border-color:var(--naranja);color:var(--azul)}
+button[kind^="primary"]:not(:disabled) p{font-weight:700}
+button[kind^="primary"]:not(:disabled):is(:hover,:focus-visible,:active){background:var(--naranja-fuerte);
+  border-color:var(--azul);color:var(--azul)}
+
+/* Textos secundarios más oscuros que los de Streamlit, para leerlos al sol */
+[data-testid="stCaptionContainer"],[data-testid="stCaptionContainer"] *{color:#4c5866 !important;opacity:1}
+
+/* Tarjetas */
+[class*="st-key-tarjeta_"],[data-testid="stForm"]{background:#fff}
+
+/* Conforme en verde y Disconforme en rojo al elegirlos */
+[class*="st-key-res_"] button[aria-checked="true"],[class*="st-key-res_"] button[aria-checked="true"] p{
+  color:#fff !important;font-weight:700}
+[class*="st-key-res_"] button[aria-checked="true"]:first-of-type{background:#1a7340 !important;border-color:#1a7340 !important}
+[class*="st-key-res_"] button[aria-checked="true"]:last-of-type{background:#c0271a !important;border-color:#c0271a !important}
+
+/* Etiquetas de estado y semáforo */
+.marca{display:inline-block;font-size:.9rem;font-weight:700;padding:3px 14px;border-radius:999px}
+.verde{background:#1a7340;color:#fff}.amarillo{background:#ffde21;color:#24303e}
+.rojo{background:#c0271a;color:#fff}.gris{background:#dfe3e7;color:#24303e}.azul{background:#cfe0f3;color:#173f6b}
+
+/* Avance de la semana */
+.avance{background:var(--azul);color:#fff;border-radius:12px;padding:18px 20px 20px;margin-bottom:1rem}
+.avance .fila{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.avance .pct{font-size:3.4rem;font-weight:700;line-height:1.1}
+.avance .barra{height:12px;border-radius:6px;background:#53606f;margin:10px 0 12px;overflow:hidden}
+.avance .barra i{display:block;height:100%;background:#fff}
+
+/* Avisos de lo que falta: letra oscura sobre el amarillo claro */
+[data-testid="stAlertContentWarning"],[data-testid="stAlertContentWarning"] *{color:#4d3800 !important}

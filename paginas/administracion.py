@@ -10,6 +10,7 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 def ingreso():
+    vista.fondo("fondo-campamento.webp")
     st.title("Administración", anchor=False)
     with st.form("admin"):
         correo = st.text_input("Correo")

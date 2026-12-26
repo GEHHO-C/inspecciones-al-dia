@@ -30,11 +30,9 @@ def inspecciones():
 
 
 def tarjeta(f, hoy):
-    with st.container(border=True):
+    with st.container(border=True, key=f"tarjeta_{f.id}"):
         vista.marca(reglas.etiqueta(f.estado, f.fecha_limite, f.borrador, hoy))
-        if vista.ot(f.ot):
-            st.markdown(f"**{vista.ot(f.ot)}**")
-        st.markdown(f"**{f.codigo}** · {f.equipo}")
+        st.markdown((f"**{vista.ot(f.ot)}**  \n" if vista.ot(f.ot) else "") + f"**{f.codigo}** · {f.equipo}")
         st.caption(vista.datos(f.modelo, f.ubicacion, f.fecha_limite))
         if f.estado == "Realizada":
             st.caption(f"Realizada por {f.envio}")

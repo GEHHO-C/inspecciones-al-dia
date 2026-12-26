@@ -1,8 +1,12 @@
 [theme]
-primaryColor = "#24433A"
-backgroundColor = "#F3F4F2"
-secondaryBackgroundColor = "#E9EBE7"
-textColor = "#1D2421"
+base = "light"
+primaryColor = "#24303E"
+backgroundColor = "#F4F5F6"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#24303E"
+linkColor = "#A84300"
+borderColor = "#B9C0C8"
+showWidgetBorder = true
 font = "sans serif"
 
 [server]

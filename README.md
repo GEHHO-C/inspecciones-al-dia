@@ -49,6 +49,20 @@ En la pestaña Accesos un administrador agrega a otras personas con su correo. *
 ve y descarga las OT, los resultados y los pedidos. La app crea una clave temporal, que se muestra una vez y se cambia en el
 primer ingreso. Siempre queda al menos un administrador activo. El permiso se comprueba también al guardar.
 
+## App del celular (sin internet)
+`movil/` es una app web instalable para los inspectores. Guarda las OT, respuestas y fotos en el celular, y las envía a
+`supabase/functions/movil` cuando hay internet. Usa la misma base y el mismo bucket que Streamlit.
+
+- El primer ingreso y la descarga de las OT necesitan internet. Se descargan las de la semana y las de la siguiente.
+- Cada registro lleva un identificador del celular: si se reenvía, no se duplica.
+- Si dos hacen la misma OT, vale la primera que llega. La otra, y las de OT que cambiaron, quedan en Resultados, en
+  «Registros de celulares por revisar».
+- Después de cambiar algo en `movil/`, ejecute `python herramientas/sellar_movil.py` para que los celulares se actualicen.
+
+Para publicarla: (1) cree en Supabase la Edge Function `movil` con `supabase/functions/movil/index.ts` y desactive la
+verificación de JWT, porque la función comprueba su propia sesión; (2) publique la carpeta `movil/` como sitio estático.
+La dirección del servicio está en `movil/datos.js` y en `movil/_headers`.
+
 ## Estructura
 ```
 app.py                navegación y estilos
@@ -61,6 +75,8 @@ core/almacen.py       bucket de Supabase o carpeta local
 core/administrar.py   tablas editables, cargas desde Excel, programa de OT y resultados
 core/accesos.py       administradores y personas de consulta
 core/vista.py         piezas de pantalla compartidas
+movil/                app del celular (sin internet)
+supabase/functions/   servicio que recibe lo registrado en los celulares
 paginas/              portada, bienvenida, checklist, conformidad y administracion
 ```
 El logo y las fotos de fondo están en `assets/`; los colores, en `.streamlit/config.toml` y `assets/estilo.css`.
@@ -74,4 +90,4 @@ entrar. Las fotos necesitan `[storage]` (ver `.streamlit/secrets.toml.example`).
 pip install pytest
 pytest
 ```
-Para probar también en Postgres, defina `PRUEBA_PG_URL` con una base local desechable: las pruebas borran su contenido.
+La app del celular se prueba con Deno (variable `DENO` o en el PATH) y Postgres. Para probar también en Postgres, defina `PRUEBA_PG_URL` con una base local desechable: las pruebas borran su contenido.

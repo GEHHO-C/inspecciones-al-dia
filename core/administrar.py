@@ -1,5 +1,6 @@
 """Lógica de Administración: guardar tablas editadas, cargar desde Excel, programa semanal de OT y exportar resultados."""
 import io
+import json
 import re
 import unicodedata
 from contextlib import contextmanager
@@ -621,6 +622,22 @@ ORDER BY d.creado DESC, d.id DESC""")
 
 def excel_pedidos(df) -> bytes:
     return _excel({"Pedidos": df[list(PEDIDOS)].rename(columns=PEDIDOS)})
+
+
+def por_revisar() -> pd.DataFrame:
+    """Lo que llegó de los celulares y no quedó como la inspección de su OT. `contenido` trae lo que se registró."""
+    df = db.leer("""
+SELECT v.id, v.inspeccion_id, v.recibido, v.estado, v.contenido, n.nombre AS inspector, m.nombre AS empresa
+FROM envios_movil v JOIN inspectores n ON n.id = v.inspector_id JOIN empresas m ON m.id = n.empresa_id
+WHERE NOT v.revisado AND v.contenido IS NOT NULL ORDER BY v.recibido DESC, v.id""")
+    df["contenido"] = df["contenido"].map(json.loads)
+    df["recibido"] = pd.to_datetime(df["recibido"])
+    return df
+
+
+def marcar_revisado(envio_id):
+    with escribir() as c:
+        c.execute(update(db.envios_movil).where(db.envios_movil.c.id == envio_id).values(revisado=True))
 
 
 def detalle(insp_id):

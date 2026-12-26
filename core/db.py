@@ -150,6 +150,25 @@ pedidos = Table(
     Column("creado", DateTime, nullable=False, default=lambda: ahora()),
     CheckConstraint("cantidad > 0", name="ck_pedidos_cantidad"),
 )
+envios_movil = Table(
+    "envios_movil", md,  # lo que mandó cada celular; el id lo pone el celular, para no registrar dos veces lo mismo
+    Column("id", String(36), primary_key=True),
+    _fk("inspeccion_id", "inspecciones", nullable=True),
+    _fk("inspector_id", "inspectores"),
+    Column("recibido", DateTime, nullable=False),
+    # Registrado; Repetido (otro la envió antes); No disponible (la OT cambió); Borrador (lo reemplazó un envío terminado)
+    Column("estado", String(15), nullable=False),
+    Column("contenido", Text),  # JSON con las respuestas de los que hay que revisar
+    Column("revisado", Boolean, nullable=False, default=False),
+)
+sesiones_movil = Table(
+    "sesiones_movil", md,
+    Column("id", Integer, primary_key=True),
+    Column("clave_hash", String(64), nullable=False, unique=True),
+    _fk("inspector_id", "inspectores"),
+    Column("creada", DateTime, nullable=False),
+    Column("vence", DateTime, nullable=False),
+)
 ingresos = Table(
     "ingresos", md,  # intentos de ingreso de inspectores
     Column("id", Integer, primary_key=True),

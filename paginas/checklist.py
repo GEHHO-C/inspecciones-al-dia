@@ -189,7 +189,7 @@ if not suya and d["inicio"]:
 
 for i, t in enumerate(d["tareas"], start=1):
     tid = t["tarea_id"]
-    with st.container(border=True):
+    with st.container(border=True, key=f"tarjeta_t_{tid}"):
         k = f"res_{iid}_{tid}"
         al_dia(k, t["resultado"])
         st.segmented_control(f"{i}. {t['descripcion']}", ["Conforme", "Disconforme"], key=k, width="stretch",
@@ -217,19 +217,19 @@ maximo = int(db.parametro("max_fotos_prueba", "5"))
 st.subheader(f"Fotos de prueba ({len(prueba)} de {maximo})", anchor=False)
 st.caption(f"Mínimo 1 y máximo {maximo}.")
 for f in prueba:
-    with st.container(border=True):
+    with st.container(border=True, key=f"tarjeta_foto_{f['id']}"):
         ver_foto(f)
 if len(prueba) < maximo:
     pedir_foto("prueba", None)
 
 st.subheader("Pedidos de materiales (opcional)", anchor=False)
 for f in d["pedidos"]:
-    with st.container(border=True):
+    with st.container(border=True, key=f"tarjeta_ped_{f['id']}"):
         st.markdown(f"**{vista.cantidad(f['cantidad'])} ×** {vista.literal(f['material'])}")
         st.caption(" · ".join([vista.literal(f["codigo"]) if f["codigo"] else "Sin código", f"Pedido por {f['quien']}"]))
         st.button("Quitar pedido", key=f"quitar_pedido_{f['id']}", icon=":material/delete:", width="stretch",
                   on_click=intentar, args=(borrador.quitar_pedido, f["id"]))
-with st.container(border=True):
+with st.container(border=True, key="tarjeta_pedido"):
     st.text_input("Código SAP / N.º de parte", key=PEDIDO[0], value=None, max_chars=40, placeholder="Si lo conoces")
     st.text_input("Nombre del material", key=PEDIDO[1], value=None, max_chars=150)
     st.number_input("Cantidad", key=PEDIDO[2], value=None, min_value=0.0, step=1.0, format="%g")

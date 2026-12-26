@@ -1,14 +1,12 @@
 """Página 1: ingreso con DNI."""
 import streamlit as st
 
-from core import auth, db
+from core import auth, vista
 
 ss = st.session_state
 
-logo = db.RAIZ / "assets" / "logo.png"
-if logo.exists():
-    st.image(str(logo), width=160)
-st.title("Inspecciones al día")
+vista.fondo("fondo-valle.webp")
+st.title("Inspecciones al día", anchor=False)
 
 pide_codigo = auth.pedir_codigo()
 with st.form("ingreso"):

@@ -36,8 +36,8 @@ def test_editar_agregar_y_desactivar():
     ("inspectores", dict(dni="1234567", nombre="X", puesto="X", empresa="CONTRATISTA DEMO UNO"), "8 dígitos"),
     ("inspectores", dict(dni="01234567", nombre="X", puesto="X", empresa="CONTRATISTA DEMO UNO"), "repite dni"),
     ("inspectores", dict(dni="11111111", nombre="X", puesto="", empresa="CONTRATISTA DEMO UNO"), "falta puesto"),
-    ("equipos", dict(codigo="Z", nombre="X", empresa="NO EXISTE", plantilla="PRUEBA - Camioneta"), "no existe la empresa"),
-    ("tareas", dict(plantilla="PRUEBA - Camioneta", orden="uno", descripcion="X"), "número entero"),
+    ("equipos", dict(codigo="Z", nombre="X", empresa="NO EXISTE", modelo="PRUEBA - Camioneta"), "no existe la empresa"),
+    ("tareas", dict(modelo="PRUEBA - Camioneta", orden="uno", descripcion="X"), "número entero"),
     ("empresas", dict(nombre="Y", ruc="123"), "RUC")])
 def test_errores_no_guardan_nada(nombre, fila, error):
     antes = filas(nombre)
@@ -79,16 +79,16 @@ def test_lo_descargado_se_puede_volver_a_cargar(nombre):
 
 def activas(plantilla):
     t = adm.tabla("tareas")
-    return t[(t["plantilla"] == plantilla) & t["activo"].astype(bool)].sort_values("orden")["descripcion"].tolist()
+    return t[(t["modelo"] == plantilla) & t["activo"].astype(bool)].sort_values("orden")["descripcion"].tolist()
 
 
-def test_checklist_por_tipo_crea_plantillas_y_reemplaza():
+def test_checklist_por_tipo_crea_modelos_y_reemplaza():
     borrador.iniciar(2, 1)
     antes = borrador.abrir(2, 1)["tareas"]
     hechas, n = adm.cargar_checklist(xl([
-        {"plantilla": "PRUEBA - Camioneta", "orden": 1, "descripcion": "Luces"},
-        {"plantilla": "Grúa", "orden": None, "descripcion": "Gancho"},
-        {"plantilla": "Grúa", "orden": None, "descripcion": "Cable"}]))
+        {"modelo": "PRUEBA - Camioneta", "orden": 1, "descripcion": "Luces"},
+        {"modelo": "Grúa", "orden": None, "descripcion": "Gancho"},
+        {"modelo": "Grúa", "orden": None, "descripcion": "Cable"}]))
     assert n == 3 and set(hechas) == {"PRUEBA - Camioneta", "Grúa"}
     assert activas("PRUEBA - Camioneta") == ["Luces"] and activas("Grúa") == ["Gancho", "Cable"]
     assert len(activas("PRUEBA - Montacargas")) == 2
@@ -97,18 +97,18 @@ def test_checklist_por_tipo_crea_plantillas_y_reemplaza():
 
 def test_checklist_para_un_equipo():
     archivo = [{"Descripción": "Propia 1"}, {"Descripción": "Propia 2"}]
-    assert adm.cargar_checklist(xl(archivo), equipo_id=1) == (["Checklist CAM-01"], 2)
-    e = adm.tabla("equipos").set_index("codigo")["plantilla"]
-    assert e["CAM-01"] == "Checklist CAM-01" and e["CAM-02"] == "PRUEBA - Camioneta"
+    assert adm.cargar_checklist(xl(archivo), equipo_id=1) == (["PRUEBA - Camioneta · CAM-01"], 2)
+    e = adm.tabla("equipos").set_index("codigo")["modelo"]
+    assert e["CAM-01"] == "PRUEBA - Camioneta · CAM-01" and e["CAM-02"] == "PRUEBA - Camioneta"
     adm.cargar_checklist(xl(archivo[:1]), equipo_id=1)
-    assert activas("Checklist CAM-01") == ["Propia 1"] and len(activas("PRUEBA - Camioneta")) == 3
+    assert activas("PRUEBA - Camioneta · CAM-01") == ["Propia 1"] and len(activas("PRUEBA - Camioneta")) == 3
 
 
 def test_checklist_con_error_no_cambia_nada():
     antes = filas("tareas"), filas("plantillas")
     with pytest.raises(adm.ConErrores):
-        adm.cargar_checklist(xl([{"plantilla": "Nueva", "orden": 1, "descripcion": "A"},
-                                 {"plantilla": "Nueva", "orden": 1, "descripcion": "B"}]))
+        adm.cargar_checklist(xl([{"modelo": "Nueva", "orden": 1, "descripcion": "A"},
+                                 {"modelo": "Nueva", "orden": 1, "descripcion": "B"}]))
     assert (filas("tareas"), filas("plantillas")) == antes
 
 
@@ -170,3 +170,15 @@ def test_excel_sin_columnas_opcionales_conserva_lo_que_habia():
     assert adm.cargar_excel("equipos", xl([dict(codigo="CAM-01", nombre="Camioneta demo 1",
                                                 empresa="CONTRATISTA DEMO UNO", plantilla="PRUEBA - Camioneta")])) == (0, 0)
     assert filas("equipos") == antes
+
+
+def test_checklist_con_la_columna_plantilla_de_los_primeros_archivos():
+    assert adm.cargar_checklist(xl([{"plantilla": "Grúa", "orden": 1, "descripcion": "Gancho"}])) == (["Grúa"], 1)
+
+
+def test_lo_que_ve_el_administrador_dice_modelo():
+    for nombre in ("equipos", "tareas"):
+        assert "modelo" in adm.tabla(nombre) and "plantilla" not in adm.tabla(nombre)
+    with pytest.raises(adm.ConErrores) as e:
+        adm.cargar_excel("equipos", xl([dict(codigo="Z", nombre="X", empresa="CONTRATISTA DEMO UNO", modelo="Nuevo")]))
+    assert "no existe el modelo «Nuevo»" in e.value.lista[0]

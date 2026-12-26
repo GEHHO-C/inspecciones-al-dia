@@ -11,17 +11,19 @@ from core import db
 I, R, E = db.inspecciones, db.resultados, db.evidencias
 
 # Por tabla: columnas que se editan, las obligatorias, la que identifica cada fila y las que apuntan a otra tabla.
-# En pantalla y en Excel se usa el nombre de la empresa o plantilla en lugar de su id.
+# En pantalla y en Excel se usa el nombre de la empresa o del modelo en lugar de su id. El «modelo» del equipo es la
+# tabla plantillas: cada modelo tiene su checklist.
+COL_ID = {"empresa": "empresa_id", "modelo": "plantilla_id"}
 TABLAS = {
     "empresas": dict(cols=["nombre", "ruc", "codigo"], oblig=["nombre"], clave=["nombre"], ref={}),
     "inspectores": dict(cols=["dni", "nombre", "puesto", "empresa"], oblig=["dni", "nombre", "puesto", "empresa"],
                         clave=["dni"], ref={"empresa": "empresas"}),
-    "equipos": dict(cols=["codigo", "nombre", "unidad", "ubicacion", "empresa", "plantilla"],
-                    oblig=["codigo", "nombre", "empresa", "plantilla"], clave=["codigo"],
-                    ref={"empresa": "empresas", "plantilla": "plantillas"}),
+    "equipos": dict(cols=["codigo", "nombre", "unidad", "ubicacion", "empresa", "modelo"],
+                    oblig=["codigo", "nombre", "empresa", "modelo"], clave=["codigo"],
+                    ref={"empresa": "empresas", "modelo": "plantillas"}),
     "plantillas": dict(cols=["nombre", "tipo_equipo"], oblig=["nombre"], clave=["nombre"], ref={}),
-    "tareas": dict(cols=["plantilla", "orden", "descripcion"], oblig=["plantilla", "orden", "descripcion"],
-                   clave=["plantilla", "orden"], ref={"plantilla": "plantillas"}),
+    "tareas": dict(cols=["modelo", "orden", "descripcion"], oblig=["modelo", "orden", "descripcion"],
+                   clave=["modelo", "orden"], ref={"modelo": "plantillas"}),
 }
 
 
@@ -34,10 +36,10 @@ class ConErrores(Exception):
 
 
 def tabla(nombre) -> pd.DataFrame:
-    """La tabla con nombres en lugar de ids de empresa y plantilla."""
+    """La tabla con nombres en lugar de ids de empresa y modelo."""
     d = TABLAS[nombre]
     campos = ["t.id"] + [f"{c}.nombre AS {c}" if c in d["ref"] else f"t.{c}" for c in d["cols"]] + ["t.activo"]
-    unir = "".join(f" JOIN {destino} {c} ON {c}.id = t.{c}_id" for c, destino in d["ref"].items())
+    unir = "".join(f" JOIN {destino} {c} ON {c}.id = t.{COL_ID[c]}" for c, destino in d["ref"].items())
     orden = ", ".join(f"{c}.nombre" if c in d["ref"] else f"t.{c}" for c in d["clave"])
     return db.leer(f"SELECT {', '.join(campos)} FROM {nombre} t{unir} ORDER BY {orden}, t.id")
 
@@ -67,8 +69,9 @@ def _revisar(nombre, fila, ids):
             mal.append(f"falta {col}")
         elif col in d["ref"]:
             if t not in ids[col]:
-                mal.append(f"no existe la {col} «{t}»")
-            v[f"{col}_id"] = ids[col].get(t)
+                mal.append(f"no existe la empresa «{t}»" if col == "empresa" else
+                           f"no existe el modelo «{t}»; carga primero su checklist")
+            v[COL_ID[col]] = ids[col].get(t)
         elif col == "orden":
             if not re.fullmatch(r"\d{1,6}(\.0+)?", t):
                 mal.append("orden debe ser un número entero")
@@ -102,7 +105,7 @@ def guardar(nombre, filas, por_clave=False):
 
 def _guardar(c, nombre, filas, por_clave):
     d, t = TABLAS[nombre], db.md.tables[nombre]
-    en_base = [f"{x}_id" if x in d["ref"] else x for x in d["clave"]]
+    en_base = [COL_ID.get(x, x) for x in d["clave"]]
     errores, vistos, nuevas, cambiadas = [], {}, 0, 0
     ids = {col: {n: i for i, n in c.execute(select(db.md.tables[x].c.id, db.md.tables[x].c.nombre))}
            for col, x in d["ref"].items()}
@@ -168,10 +171,12 @@ def _leer_excel(archivo, obligatorias, columnas):
         raise ConErrores(["No se pudo leer el archivo. Debe ser un Excel (.xlsx)."]) from e
     sin_tilde = str.maketrans("áéíóú", "aeiou")
     df.columns = [str(c).strip().lower().translate(sin_tilde).replace(" ", "_") for c in df.columns]
-    for col in ("empresa", "plantilla"):  # también acepta empresa_id y plantilla_id
-        if col in columnas and col not in df and f"{col}_id" in df:
-            nombres = {str(i): n for i, n in db.leer(f"SELECT id, nombre FROM {col}s").itertuples(index=False)}
-            df[col] = df[f"{col}_id"].map(lambda x, n=nombres: n.get(x.strip(), x))
+    if "modelo" not in df and "plantilla" in df:  # así se llamaba la columna en los primeros archivos
+        df = df.rename(columns={"plantilla": "modelo"})
+    for col, tabla_ in (("empresa", "empresas"), ("modelo", "plantillas")):  # también acepta los ids
+        if col in columnas and col not in df and COL_ID[col] in df:
+            nombres = {str(i): n for i, n in db.leer(f"SELECT id, nombre FROM {tabla_}").itertuples(index=False)}
+            df[col] = df[COL_ID[col]].map(lambda x, n=nombres: n.get(x.strip(), x))
     faltan = [c for c in obligatorias if c not in df]
     if faltan:
         raise ConErrores([f"Faltan columnas: {', '.join(faltan)}."])
@@ -190,28 +195,31 @@ def cargar_excel(nombre, archivo):
 def cargar_checklist(archivo, equipo_id=None):
     """Carga tareas desde Excel. El archivo trae el checklist completo: las tareas que ya no están se desactivan.
 
-    Sin equipo_id, la columna plantilla dice a cuál va cada tarea, y se crean las plantillas que falten.
-    Con equipo_id, todo el archivo es de ese equipo, que pasa a usar su plantilla propia «Checklist CÓDIGO».
-    Devuelve (nombres de las plantillas, número de tareas activas).
+    Sin equipo_id, la columna modelo dice a cuál va cada tarea, y se crean los modelos que falten.
+    Con equipo_id, todo el archivo es de ese equipo, que pasa a tener su modelo propio «MODELO · CÓDIGO».
+    Devuelve (nombres de los modelos, número de tareas activas).
     """
     q, p, t = db.equipos, db.plantillas, db.tareas
-    filas = _leer_excel(archivo, ["descripcion"] + ([] if equipo_id else ["plantilla"]),
-                        ["descripcion"] if equipo_id else ["plantilla", "descripcion"])
+    filas = _leer_excel(archivo, ["descripcion"] + ([] if equipo_id else ["modelo"]),
+                        ["descripcion"] if equipo_id else ["modelo", "descripcion"])
     with db.engine().begin() as c:
         if equipo_id:
-            codigo = c.execute(select(q.c.codigo).where(q.c.id == equipo_id)).scalar_one()
+            codigo, propio = c.execute(select(q.c.codigo, p.c.nombre).join(p, p.c.id == q.c.plantilla_id)
+                                       .where(q.c.id == equipo_id)).one()
+            if not propio.endswith(f" · {codigo}"):  # si ya tenía el suyo, se reemplaza
+                propio = f"{propio} · {codigo}"
         cuenta = {}
         for f in filas:
-            f["plantilla"] = f"Checklist {codigo}" if equipo_id else _texto(f["plantilla"])
-            cuenta[f["plantilla"]] = cuenta.get(f["plantilla"], 0) + 1
+            f["modelo"] = propio if equipo_id else _texto(f["modelo"])
+            cuenta[f["modelo"]] = cuenta.get(f["modelo"], 0) + 1
             f.setdefault("activo", "Sí")
-            f["orden"] = _texto(f.get("orden")) or str(cuenta[f["plantilla"]])  # sin orden: el del archivo
+            f["orden"] = _texto(f.get("orden")) or str(cuenta[f["modelo"]])  # sin orden: el del archivo
         nombres = [n for n in cuenta if n]
         hay = {n: i for i, n in c.execute(select(p.c.id, p.c.nombre))}
-        tipos = {f["plantilla"]: _texto(f.get("tipo_equipo")) or None for f in reversed(filas)}
+        tipos = {f["modelo"]: _texto(f.get("tipo_equipo")) or None for f in reversed(filas)}
         for n in nombres:
             if len(n) > 120:
-                raise ConErrores([f"El nombre de la plantilla «{n[:30]}…» admite hasta 120 caracteres."])
+                raise ConErrores([f"El nombre del modelo «{n[:30]}…» admite hasta 120 caracteres."])
             if n not in hay:
                 hay[n] = c.execute(insert(p).values(nombre=n, tipo_equipo=tipos[n], activo=True)).inserted_primary_key[0]
         c.execute(update(t).where(t.c.plantilla_id.in_([hay[n] for n in nombres])).values(activo=False))
@@ -224,8 +232,8 @@ def cargar_checklist(archivo, equipo_id=None):
 def modelo_checklist(por_equipo=False) -> bytes:
     """Excel de ejemplo para cargar_checklist."""
     filas = [("Revisar luces delanteras y posteriores", 1), ("Revisar presión de neumáticos", 2)]
-    df = pd.DataFrame([{"plantilla": "Camioneta", "orden": o, "descripcion": x} for x, o in filas])
-    return _excel({"checklist": df.drop(columns="plantilla") if por_equipo else df})
+    df = pd.DataFrame([{"modelo": "Camioneta", "orden": o, "descripcion": x} for x, o in filas])
+    return _excel({"checklist": df.drop(columns="modelo") if por_equipo else df})
 
 
 # ---------- asignaciones ----------
@@ -263,7 +271,7 @@ def quitar(ids) -> int:
 def realizadas() -> pd.DataFrame:
     df = db.leer("""
 SELECT i.id, i.realizada, i.fecha_limite, m.nombre AS empresa, n.nombre AS inspector, n.dni, e.codigo, e.nombre AS equipo,
-  p.nombre AS plantilla, i.horometro, i.kilometraje,
+  p.nombre AS modelo, i.horometro, i.kilometraje,
   (SELECT COUNT(*) FROM resultados r WHERE r.inspeccion_id = i.id) AS tareas,
   (SELECT COUNT(*) FROM resultados r WHERE r.inspeccion_id = i.id AND r.resultado = 'Disconforme') AS disconformes
 FROM inspecciones i JOIN inspectores n ON n.id = i.inspector_id JOIN empresas m ON m.id = n.empresa_id

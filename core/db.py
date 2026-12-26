@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import streamlit as st
 from sqlalchemy import (Boolean, CheckConstraint, Column, DateTime, Float, ForeignKey, Integer, MetaData, String,
-                        Table, Text, UniqueConstraint, create_engine, event, func, select, text)
+                        Table, Text, UniqueConstraint, create_engine, event, func, inspect, select, text)
 
 TZ = ZoneInfo("America/Lima")
 RAIZ = Path(__file__).resolve().parent.parent
@@ -74,6 +74,8 @@ equipos = Table(
     Column("id", Integer, primary_key=True),
     Column("codigo", String(40), nullable=False, unique=True),
     Column("nombre", String(120), nullable=False),
+    Column("unidad", String(120)),
+    Column("ubicacion", String(120)),
     _fk("empresa_id", "empresas"),
     _fk("plantilla_id", "plantillas"),
     _activo(),
@@ -175,18 +177,36 @@ def crear(url):
         def _claves_foraneas(con, _):  # SQLite no las comprueba si no se le pide
             con.execute("PRAGMA foreign_keys = ON")
     md.create_all(eng)
+    migrar(eng)
     blindar(eng)
     sembrar(eng, prueba=local)
     return eng
 
 
 @st.cache_resource(show_spinner="Conectando con la base de datos…")
-def _engine(url):
+def _engine(url, estructura):
     return crear(url)
 
 
 def engine():
-    return _engine(_url())
+    """Conexión única. Se renueva cuando cambian las columnas, para que una actualización de la app añada las nuevas
+    aunque el servidor no se haya reiniciado."""
+    return _engine(_url(), ",".join(str(c) for t in md.sorted_tables for c in t.columns))
+
+
+# Columnas agregadas después de la primera versión (create_all no modifica las tablas que ya existen)
+NUEVAS = {"equipos": ["unidad", "ubicacion"]}
+
+
+def migrar(eng):
+    """Añade las columnas que falten, vacías, sin tocar los datos."""
+    for tabla, columnas in NUEVAS.items():
+        hay = {c["name"] for c in inspect(eng).get_columns(tabla)}
+        with eng.begin() as c:
+            for col in columnas:
+                if col not in hay:
+                    tipo = md.tables[tabla].c[col].type.compile(eng.dialect)
+                    c.execute(text(f"ALTER TABLE {tabla} ADD COLUMN {col} {tipo}"))
 
 
 def blindar(eng):

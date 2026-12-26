@@ -16,7 +16,7 @@ TABLAS = {
     "empresas": dict(cols=["nombre", "ruc", "codigo"], oblig=["nombre"], clave=["nombre"], ref={}),
     "inspectores": dict(cols=["dni", "nombre", "puesto", "empresa"], oblig=["dni", "nombre", "puesto", "empresa"],
                         clave=["dni"], ref={"empresa": "empresas"}),
-    "equipos": dict(cols=["codigo", "nombre", "empresa", "plantilla"],
+    "equipos": dict(cols=["codigo", "nombre", "unidad", "ubicacion", "empresa", "plantilla"],
                     oblig=["codigo", "nombre", "empresa", "plantilla"], clave=["codigo"],
                     ref={"empresa": "empresas", "plantilla": "plantillas"}),
     "plantillas": dict(cols=["nombre", "tipo_equipo"], oblig=["nombre"], clave=["nombre"], ref={}),
@@ -57,9 +57,11 @@ def _activo(v):
 
 
 def _revisar(nombre, fila, ids):
-    """Devuelve (valores para la base, errores) de una fila."""
+    """Devuelve (valores para la base, errores) de una fila. Una columna opcional que no viene no se toca."""
     d, v, mal = TABLAS[nombre], {}, []
     for col in d["cols"]:
+        if col not in fila and col not in d["oblig"]:
+            continue
         t = _texto(fila.get(col))
         if col in d["oblig"] and not t:
             mal.append(f"falta {col}")
@@ -81,9 +83,10 @@ def _revisar(nombre, fila, ids):
         mal.append(f"el DNI «{v['dni']}» debe tener 8 dígitos (en Excel, use formato Texto para no perder los ceros)")
     if v.get("ruc") and not re.fullmatch(r"[0-9]{11}", v["ruc"]):
         mal.append("el RUC debe tener 11 dígitos")
-    v["activo"] = _activo(fila.get("activo"))
-    if v["activo"] is None:
-        mal.append("activo debe ser Sí o No")
+    if "activo" in fila:
+        v["activo"] = _activo(fila["activo"])
+        if v["activo"] is None:
+            mal.append("activo debe ser Sí o No")
     return v, mal
 
 
@@ -109,7 +112,7 @@ def _guardar(c, nombre, filas, por_clave):
     for n, fila in enumerate(filas, start=2 if por_clave else 1):
         v, mal = _revisar(nombre, fila, ids)
         clave = tuple(v.get(k) for k in en_base)
-        if not mal and v["activo"]:
+        if not mal and v.get("activo", True):
             if clave in vistos:
                 mal.append(f"repite {' y '.join(d['clave'])} de la fila {vistos[clave]}")
             vistos.setdefault(clave, n)
@@ -201,6 +204,7 @@ def cargar_checklist(archivo, equipo_id=None):
         for f in filas:
             f["plantilla"] = f"Checklist {codigo}" if equipo_id else _texto(f["plantilla"])
             cuenta[f["plantilla"]] = cuenta.get(f["plantilla"], 0) + 1
+            f.setdefault("activo", "Sí")
             f["orden"] = _texto(f.get("orden")) or str(cuenta[f["plantilla"]])  # sin orden: el del archivo
         nombres = [n for n in cuenta if n]
         hay = {n: i for i, n in c.execute(select(p.c.id, p.c.nombre))}

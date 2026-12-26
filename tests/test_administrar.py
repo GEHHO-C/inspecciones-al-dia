@@ -152,3 +152,21 @@ def test_parametros():
                                      "pedir_codigo_empresa": "Sí"}
     with pytest.raises(adm.ConErrores):
         adm.guardar_parametros(90, 50, 3, True)
+
+
+def test_equipos_con_unidad_y_ubicacion():
+    fila = dict(codigo="N-1", nombre="X", empresa="CONTRATISTA DEMO UNO", plantilla="PRUEBA - Camioneta")
+    assert adm.cargar_excel("equipos", xl([{**fila, "Unidad": "Mina", "Ubicación": "Nivel 2"}])) == (1, 0)
+    f = adm.tabla("equipos").set_index("codigo").loc["N-1"]
+    assert (f["unidad"], f["ubicacion"]) == ("Mina", "Nivel 2")
+    assert adm.cargar_excel("equipos", xl([{**fila, "unidad": ""}])) == (0, 1)  # celda vacía: se borra
+    f = adm.tabla("equipos").set_index("codigo").loc["N-1"]
+    assert pd.isna(f["unidad"]) and f["ubicacion"] == "Nivel 2"  # columna ausente: se conserva
+
+
+def test_excel_sin_columnas_opcionales_conserva_lo_que_habia():
+    db.ejecutar(db.equipos.update().where(db.equipos.c.codigo == "CAM-01").values(activo=False))
+    antes = filas("equipos")
+    assert adm.cargar_excel("equipos", xl([dict(codigo="CAM-01", nombre="Camioneta demo 1",
+                                                empresa="CONTRATISTA DEMO UNO", plantilla="PRUEBA - Camioneta")])) == (0, 0)
+    assert filas("equipos") == antes

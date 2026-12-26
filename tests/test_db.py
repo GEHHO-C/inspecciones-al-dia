@@ -132,3 +132,18 @@ def test_fin_de_mes():
 def test_huella_de_clave():
     h = hash_pin("clave")
     assert verificar_pin("clave", h) and not verificar_pin("otra", h) and not verificar_pin("clave", None)
+
+
+def test_una_base_anterior_recibe_las_columnas_nuevas_sin_perder_datos(eng, url):
+    with eng.begin() as c:
+        for col in ("unidad", "ubicacion"):  # como estaba la base antes de tener estas columnas
+            c.execute(text(f"ALTER TABLE equipos DROP COLUMN {col}"))
+        antes = c.execute(text("SELECT id, codigo, nombre, empresa_id, plantilla_id FROM equipos ORDER BY id")).all()
+        inspecciones = c.execute(text("SELECT COUNT(*) FROM inspecciones")).scalar()
+    for _ in range(2):  # repetirlo no falla
+        otra = db.crear(url)
+        with otra.connect() as c:
+            assert c.execute(text("SELECT id, codigo, nombre, empresa_id, plantilla_id FROM equipos ORDER BY id")).all() == antes
+            assert c.execute(text("SELECT COUNT(*) FROM inspecciones")).scalar() == inspecciones
+            assert c.execute(text("SELECT unidad, ubicacion FROM equipos")).all() == [(None, None)] * len(antes)
+        otra.dispose()

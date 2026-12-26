@@ -35,6 +35,11 @@ Encargada, Equipo, OT, FECHA, Unidad, Ubicación), esté donde esté. La hoja DA
   cambia. Con respuestas guardadas no se puede cambiar el equipo ni la empresa.
 - No se cargan las filas que dicen EJECUTADO ni las que no tienen número de OT.
 
+### Pedidos de materiales
+En el checklist se pueden anotar los materiales que hacen falta: código SAP o número de parte (opcional), nombre y cantidad.
+No son obligatorios para enviar. Administración los reúne en la pestaña Pedidos, con su OT, equipo y empresa, y se
+descargan en Excel.
+
 En la base, los modelos son la tabla `plantillas`.
 Las columnas opcionales que no vengan en el archivo conservan el valor que ya tenían.
 Si una fila tiene un error, no se guarda ninguna y se indica qué corregir. El DNI va en formato Texto.

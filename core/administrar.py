@@ -154,7 +154,7 @@ def _excel(hojas: dict) -> bytes:
                 for x in col:
                     if x.data_type == "f":  # un comentario que empieza con «=» es texto, no una fórmula
                         x.data_type = "s"
-                    if col[0].value in ("dni", "ot", "OT"):
+                    if col[0].value in ("dni", "ot", "OT", PEDIDOS["codigo"]):
                         x.number_format = "@"
     return salida.getvalue()
 
@@ -590,6 +590,29 @@ WHERE i.estado = 'Realizada' ORDER BY i.realizada DESC, i.id DESC""")
     return df
 
 
+PEDIDOS = {"codigo": "Código SAP / N.º de parte", "material": "Material", "cantidad": "Cantidad", "ot": "OT",
+           "equipo": "Equipo", "modelo": "Modelo", "empresa": "Empresa", "unidad": "Unidad", "ubicacion": "Ubicación",
+           "pedido_por": "Pedido por", "creado": "Fecha", "inspeccion": "Inspección"}
+
+
+def pedidos(insp_id=None) -> pd.DataFrame:
+    """Los de una inspección o todos, del más reciente al más antiguo, también los de inspecciones sin enviar."""
+    df = db.leer("""
+SELECT d.id, d.inspeccion_id, d.codigo, d.material, d.cantidad, o.numero AS ot, e.codigo AS equipo, p.nombre AS modelo,
+  m.nombre AS empresa, COALESCE(o.unidad, e.unidad) AS unidad, COALESCE(o.ubicacion, e.ubicacion) AS ubicacion,
+  n.nombre AS pedido_por, d.creado, CASE WHEN i.estado = 'Realizada' THEN 'Enviada' ELSE 'En curso' END AS inspeccion
+FROM pedidos d JOIN inspecciones i ON i.id = d.inspeccion_id JOIN equipos e ON e.id = i.equipo_id
+JOIN plantillas p ON p.id = e.plantilla_id JOIN empresas m ON m.id = i.empresa_id
+JOIN inspectores n ON n.id = d.pedido_por LEFT JOIN ots o ON o.id = i.ot_id
+ORDER BY d.creado DESC, d.id DESC""")
+    df["creado"] = pd.to_datetime(df["creado"])
+    return df if insp_id is None else df[df["inspeccion_id"] == insp_id]
+
+
+def excel_pedidos(df) -> bytes:
+    return _excel({"Pedidos": df[list(PEDIDOS)].rename(columns=PEDIDOS)})
+
+
 def detalle(insp_id):
     """(tareas, fotos) de una inspección."""
     return (db.leer("SELECT tarea_id, orden, descripcion, resultado, comentario FROM resultados "
@@ -599,11 +622,14 @@ def detalle(insp_id):
 
 
 def excel_resultados(df) -> bytes:
-    """Hoja con las inspecciones filtradas y hoja con cada una de sus tareas."""
+    """Hojas con las inspecciones filtradas, cada una de sus tareas y sus pedidos."""
     tareas = db.leer("SELECT inspeccion_id AS id, orden, descripcion, resultado, comentario FROM resultados "
                      "ORDER BY inspeccion_id, orden, id")
     datos = tareas.merge(df[["id", "ot", "codigo", "inspector", "realizada"]], on="id")
-    return _excel({"Inspecciones": df.drop(columns="mes"), "Tareas": datos})
+    de_ellas = pedidos()
+    de_ellas = de_ellas[de_ellas["inspeccion_id"].isin(df["id"])]
+    return _excel({"Inspecciones": df.drop(columns="mes"), "Tareas": datos,
+                   "Pedidos": de_ellas[["inspeccion_id", *PEDIDOS]].rename(columns={"inspeccion_id": "id", **PEDIDOS})})
 
 
 def guardar_parametros(amarillo, verde, max_fotos, pedir_codigo):

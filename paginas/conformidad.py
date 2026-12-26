@@ -12,7 +12,8 @@ if not d or d["estado"] != "Realizada":
 
 st.success("Inspección registrada", icon=":material/check_circle:")
 st.markdown(f"**N.º de registro:** {d['id']}  \n" + (f"**OT:** {d['ot']}  \n" if d["ot"] else "") + f"**Equipo:** {d['codigo']} · {d['equipo']}  \n"
-            f"**Enviada:** {d['realizada']:%d/%m/%Y a las %H:%M}")
+            f"**Enviada:** {d['realizada']:%d/%m/%Y a las %H:%M}"
+            + (f"  \n**Pedidos de materiales:** {len(d['pedidos'])}" if d["pedidos"] else ""))
 st.write(f"Gracias, {insp['nombre']}. Tu inspección quedó registrada correctamente.")
 
 st.markdown(f"**Avance de la semana de {insp['empresa']}**")

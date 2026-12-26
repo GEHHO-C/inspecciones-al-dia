@@ -1,4 +1,5 @@
 """Piezas de pantalla que usan varias páginas."""
+import re
 from datetime import date
 
 import streamlit as st
@@ -18,6 +19,15 @@ def ot(numero) -> str:
 
 def datos(modelo, ubicacion, fecha_limite) -> str:
     return " · ".join([modelo, *([ubicacion] if isinstance(ubicacion, str) else []), f"Programada: {fecha(fecha_limite)}"])
+
+
+def cantidad(n: float) -> str:
+    return f"{n:.10g}"
+
+
+def literal(texto: str) -> str:
+    """Texto escrito por alguien, sin que sus símbolos cambien el formato en pantalla."""
+    return re.sub(r"([\\`*_{}\[\]()#+\-.!|~<>$:])", r"\\\1", texto)
 
 
 def fecha(iso: str) -> str:

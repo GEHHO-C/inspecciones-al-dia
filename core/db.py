@@ -137,6 +137,17 @@ evidencias = Table(
     Column("subida", DateTime, nullable=False, default=lambda: ahora()),
     CheckConstraint("origen IN ('Cámara', 'Galería')", name="ck_evidencias_origen"),
 )
+pedidos = Table(
+    "pedidos", md,  # materiales que se necesitan, anotados durante la inspección
+    Column("id", Integer, primary_key=True),
+    _fk("inspeccion_id", "inspecciones"),
+    Column("codigo", String(40)),  # código SAP o número de parte; puede no conocerse
+    Column("material", String(150), nullable=False),
+    Column("cantidad", Float, nullable=False),
+    _fk("pedido_por", "inspectores"),
+    Column("creado", DateTime, nullable=False, default=lambda: ahora()),
+    CheckConstraint("cantidad > 0", name="ck_pedidos_cantidad"),
+)
 ingresos = Table(
     "ingresos", md,  # intentos de ingreso de inspectores
     Column("id", Integer, primary_key=True),

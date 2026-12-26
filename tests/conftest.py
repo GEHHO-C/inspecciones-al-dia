@@ -43,8 +43,9 @@ def eng(url, monkeypatch):
 @pytest.fixture
 def base(eng, monkeypatch, tmp_path):
     """Base con datos de prueba conectada a la app, y las fotos en una carpeta temporal."""
-    from core import almacen
+    from core import almacen, auth
     monkeypatch.setattr(db, "engine", lambda: eng)
     monkeypatch.setattr(db, "es_local", lambda: True)
+    monkeypatch.setattr(auth, "id_sesion", lambda: 1)  # la sesión del administrador de prueba
     monkeypatch.setattr(almacen, "LOCAL", tmp_path / "fotos")
     return tmp_path / "fotos"

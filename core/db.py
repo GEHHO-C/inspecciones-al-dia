@@ -3,6 +3,7 @@
 La URL sale de st.secrets["database"]["url"] o de la variable DATABASE_URL.
 Sin ninguna de las dos se usa data/inspecciones.db, con datos de prueba (en Streamlit Cloud el disco se borra).
 """
+import hashlib
 import os
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -17,6 +18,7 @@ from sqlalchemy.schema import CreateTable
 TZ = ZoneInfo("America/Lima")
 RAIZ = Path(__file__).resolve().parent.parent
 md = MetaData()
+VERSION = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 
 def _fk(nombre, destino, **kw):
@@ -198,15 +200,15 @@ def crear(url):
     return eng
 
 
-@st.cache_resource(show_spinner="Conectando con la base de datos…")
-def _engine(url, estructura):
+@st.cache_resource(show_spinner="Conectando con la base de datos…", max_entries=1)
+def _engine(url, version):
     return crear(url)
 
 
 def engine():
-    """Conexión única. Se renueva cuando cambian las columnas, para que una actualización de la app añada las nuevas
-    aunque el servidor no se haya reiniciado."""
-    return _engine(_url(), ",".join(str(c) for t in md.sorted_tables for c in t.columns))
+    """Conexión única. Se renueva cuando cambia este archivo, para que una actualización de la app ponga al día las
+    tablas aunque el servidor no se haya reiniciado."""
+    return _engine(_url(), VERSION)
 
 
 # Columnas agregadas después de la primera versión (create_all no modifica las tablas que ya existen)

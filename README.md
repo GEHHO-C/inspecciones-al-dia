@@ -20,10 +20,11 @@ Además se cargan desde un archivo `.xlsx`; cada pestaña ofrece un modelo para 
 |---|---|---|
 | Empresas | nombre, ruc, codigo, activo | Agrega, o actualiza si el nombre existe |
 | Inspectores | dni, nombre, puesto, empresa, activo | Agrega, o actualiza si el DNI existe |
-| Equipos | codigo, nombre, empresa, plantilla, activo | Agrega, o actualiza si el código existe |
+| Equipos | codigo, nombre, unidad, ubicacion, empresa, plantilla, activo | Agrega, o actualiza si el código existe |
 | Checklist por tipo | plantilla, orden, descripcion | Reemplaza el checklist de cada plantilla del archivo; crea las que falten |
 | Checklist de un equipo | orden, descripcion | Crea o reemplaza la plantilla propia de ese equipo |
 
+Las columnas opcionales que no vengan en el archivo conservan el valor que ya tenían.
 Si una fila tiene un error, no se guarda ninguna y se indica qué corregir. El DNI va en formato Texto.
 
 ## Estructura

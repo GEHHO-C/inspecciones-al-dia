@@ -148,10 +148,12 @@ def personas():
 
 def equipos():
     editor("equipos", {"codigo": T("Código", required=True), "nombre": T("Nombre", required=True),
+                       "unidad": T("Unidad"), "ubicacion": T("Ubicación"),
                        "empresa": st.column_config.SelectboxColumn("Empresa", options=nombres("empresas"), required=True),
                        "plantilla": st.column_config.SelectboxColumn("Plantilla", options=nombres("plantillas"),
                                                                      required=True)})
-    desde_excel("equipos", "Columnas: codigo, nombre, empresa, plantilla, activo. Si el código ya existe, se actualiza.")
+    desde_excel("equipos", "Columnas: codigo, nombre, unidad (opcional), ubicacion (opcional), empresa, plantilla, activo. "
+                "Si el código ya existe, se actualiza.")
 
 
 def checklists():

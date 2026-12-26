@@ -11,7 +11,7 @@ if not d or d["estado"] != "Realizada":
     st.switch_page("paginas/bienvenida.py")
 
 st.success("Inspección registrada", icon=":material/check_circle:")
-st.markdown(f"**N.º de registro:** {d['id']}  \n**Equipo:** {d['codigo']} · {d['equipo']}  \n"
+st.markdown(f"**N.º de registro:** {d['id']}  \n" + (f"**OT:** {d['ot']}  \n" if d["ot"] else "") + f"**Equipo:** {d['codigo']} · {d['equipo']}  \n"
             f"**Enviada:** {d['realizada']:%d/%m/%Y a las %H:%M}")
 st.write(f"Gracias, {insp['nombre']}. Tu inspección quedó registrada correctamente.")
 

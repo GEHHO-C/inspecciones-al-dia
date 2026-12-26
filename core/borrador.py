@@ -39,8 +39,9 @@ def abrir(insp_id, inspector_id):
     """Inspección con su equipo, sus tareas y sus fotos, o None si no es de ese inspector."""
     q, p = db.equipos, db.plantillas
     with db.engine().connect() as c:
-        f = c.execute(select(I, q.c.codigo, q.c.nombre.label("equipo"), p.c.nombre.label("plantilla"))
+        f = c.execute(select(I, q.c.codigo, q.c.nombre.label("equipo"), p.c.nombre.label("modelo"), db.ots.c.numero.label("ot"))
                       .join(q, q.c.id == I.c.equipo_id).join(p, p.c.id == q.c.plantilla_id)
+                      .outerjoin(db.ots, db.ots.c.id == I.c.ot_id)
                       .where(I.c.id == insp_id, I.c.inspector_id == inspector_id)).mappings().first()
         if not f:
             return None

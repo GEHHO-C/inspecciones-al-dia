@@ -8,7 +8,7 @@ from core import db
 from core.auth import hash_pin, verificar_pin
 
 TABLAS = {"empresas", "inspectores", "administradores", "plantillas", "tareas", "equipos", "inspecciones",
-          "resultados", "evidencias", "ingresos", "parametros"}
+          "resultados", "evidencias", "ingresos", "parametros", "ots"}
 
 
 def contar(eng, tabla):
@@ -16,7 +16,7 @@ def contar(eng, tabla):
         return c.execute(select(func.count()).select_from(tabla)).scalar()
 
 
-def test_crea_las_11_tablas(eng):
+def test_crea_las_12_tablas(eng):
     assert set(inspect(eng).get_table_names()) == TABLAS
 
 
@@ -90,13 +90,14 @@ def test_rechaza_datos_invalidos(eng, caso):
         c.execute(insert(db.md.tables[tabla]).values(**fila))
 
 
-def test_inspeccion_y_resultado_unicos(eng):
-    for tabla, fila in ((db.inspecciones, {**INSP, "fecha_limite": "2030-01-01"}),
-                        (db.resultados, dict(inspeccion_id=1, tarea_id=1, orden=1, descripcion="X"))):
-        with eng.begin() as c:
-            c.execute(insert(tabla).values(**fila))
-        with pytest.raises(IntegrityError), eng.begin() as c:
-            c.execute(insert(tabla).values(**fila))
+def test_una_inspeccion_por_ot_y_un_resultado_por_tarea(eng):
+    with pytest.raises(IntegrityError), eng.begin() as c:
+        c.execute(insert(db.inspecciones).values(**INSP, fecha_limite="2030-01-01", ot_id=1))
+    fila = dict(inspeccion_id=1, tarea_id=1, orden=1, descripcion="X")
+    with eng.begin() as c:
+        c.execute(insert(db.resultados).values(**fila))
+    with pytest.raises(IntegrityError), eng.begin() as c:
+        c.execute(insert(db.resultados).values(**fila))
 
 
 def test_foto_de_prueba_sin_tarea(eng):
@@ -147,3 +148,21 @@ def test_una_base_anterior_recibe_las_columnas_nuevas_sin_perder_datos(eng, url)
             assert c.execute(text("SELECT COUNT(*) FROM inspecciones")).scalar() == inspecciones
             assert c.execute(text("SELECT unidad, ubicacion FROM equipos")).all() == [(None, None)] * len(antes)
         otra.dispose()
+
+
+def test_una_base_anterior_a_las_ot_conserva_sus_inspecciones(eng, url):
+    if eng.url.get_backend_name() != "postgresql":
+        pytest.skip("SQLite no permite quitar una columna con referencia para simular la base anterior")
+    with eng.begin() as c:
+        c.execute(text("ALTER TABLE inspecciones DROP COLUMN ot_id"))
+        c.execute(text("DROP TABLE ots"))
+        c.execute(text("ALTER TABLE inspecciones ADD CONSTRAINT uq_inspecciones UNIQUE (inspector_id, equipo_id, fecha_limite)"))
+        antes = c.execute(text("SELECT id, inspector_id, equipo_id, fecha_limite, estado FROM inspecciones ORDER BY id")).all()
+    for _ in range(2):
+        otra = db.crear(url)
+        with otra.begin() as c:
+            assert c.execute(text("SELECT id, inspector_id, equipo_id, fecha_limite, estado FROM inspecciones "
+                                  "WHERE ot_id IS NULL ORDER BY id")).all() == antes
+            assert c.execute(text("SELECT relrowsecurity FROM pg_class WHERE relname = 'ots'")).scalar()
+        otra.dispose()
+    assert inspect(eng).get_unique_constraints("inspecciones") == []

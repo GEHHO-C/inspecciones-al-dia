@@ -20,8 +20,10 @@ for f in lista.itertuples():
     etiqueta = reglas.etiqueta(f.estado, f.fecha_limite, f.borrador, hoy)
     with st.container(border=True):
         vista.marca(etiqueta)
+        if vista.ot(f.ot):
+            st.markdown(f"**{vista.ot(f.ot)}**")
         st.markdown(f"**{f.codigo}** · {f.equipo}")
-        st.caption(f"{f.plantilla} · Fecha límite: {vista.fecha(f.fecha_limite)}")
+        st.caption(f"{f.modelo} · Fecha límite: {vista.fecha(f.fecha_limite)}")
         if f.estado == "Pendiente" and st.button("Continuar" if f.borrador else "Iniciar", key=f"abrir_{f.id}",
                                                  type="primary", width="stretch"):
             try:

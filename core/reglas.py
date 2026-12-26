@@ -16,10 +16,12 @@ def limites_mes(hoy: date):
 # Inspecciones que cuentan en el mes para un inspector: las del mes, más las vencidas de meses anteriores que
 # siguen pendientes o se realizaron este mes
 SQL_MES = text("""
-SELECT i.id, i.estado, i.fecha_limite, i.iniciada, e.codigo, e.nombre AS equipo, p.nombre AS plantilla
+SELECT i.id, i.estado, i.fecha_limite, i.iniciada, o.numero AS ot, e.codigo,
+  e.nombre AS equipo, p.nombre AS modelo
 FROM inspecciones i
 JOIN equipos e ON e.id = i.equipo_id
 JOIN plantillas p ON p.id = e.plantilla_id
+LEFT JOIN ots o ON o.id = i.ot_id
 WHERE i.inspector_id = :insp
   AND i.fecha_limite < :fin
   AND (i.fecha_limite >= :ini OR i.estado = 'Pendiente' OR i.realizada >= :ini_dt)

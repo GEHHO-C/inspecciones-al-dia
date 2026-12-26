@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 import streamlit as st
-from sqlalchemy import (Boolean, CheckConstraint, Column, DateTime, Float, ForeignKey, Integer, MetaData, String,
+from sqlalchemy import (Boolean, CheckConstraint, Column, DateTime, Float, ForeignKey, Index, Integer, MetaData, String,
                         Table, Text, UniqueConstraint, create_engine, event, func, inspect, select, text)
 
 TZ = ZoneInfo("America/Lima")
@@ -80,9 +80,21 @@ equipos = Table(
     _fk("plantilla_id", "plantillas"),
     _activo(),
 )
+ots = Table(
+    "ots", md,  # órdenes de trabajo de la semana; una OT con varios equipos ocupa una fila por equipo
+    Column("id", Integer, primary_key=True),
+    Column("numero", String(20), nullable=False),
+    _fk("equipo_id", "equipos"),
+    Column("fecha_limite", String(10), nullable=False),  # AAAA-MM-DD
+    _fk("inspector_id", "inspectores", nullable=True),  # sin trabajador todavía no hay inspección
+    Column("descripcion", String(200)),
+    _activo(),
+    UniqueConstraint("numero", "equipo_id", name="uq_ots"),
+)
 inspecciones = Table(
     "inspecciones", md,
     Column("id", Integer, primary_key=True),
+    Column("ot_id", Integer, ForeignKey("ots.id")),  # vacío solo en las creadas antes de usar OT
     _fk("inspector_id", "inspectores"),
     _fk("equipo_id", "equipos"),
     Column("fecha_limite", String(10), nullable=False),  # AAAA-MM-DD
@@ -92,7 +104,7 @@ inspecciones = Table(
     Column("horometro", Float),
     Column("kilometraje", Float),
     Column("creada_por", String(120)),
-    UniqueConstraint("inspector_id", "equipo_id", "fecha_limite", name="uq_inspecciones"),
+    Index("uq_inspecciones_ot", "ot_id", unique=True),
     CheckConstraint("estado IN ('Pendiente', 'Realizada')", name="ck_inspecciones_estado"),
     CheckConstraint("horometro >= 0", name="ck_inspecciones_horometro"),
     CheckConstraint("kilometraje >= 0", name="ck_inspecciones_kilometraje"),
@@ -195,7 +207,7 @@ def engine():
 
 
 # Columnas agregadas después de la primera versión (create_all no modifica las tablas que ya existen)
-NUEVAS = {"equipos": ["unidad", "ubicacion"]}
+NUEVAS = {"equipos": ["unidad", "ubicacion"], "inspecciones": ["ot_id"]}
 
 
 def migrar(eng):
@@ -205,8 +217,14 @@ def migrar(eng):
         with eng.begin() as c:
             for col in columnas:
                 if col not in hay:
-                    tipo = md.tables[tabla].c[col].type.compile(eng.dialect)
-                    c.execute(text(f"ALTER TABLE {tabla} ADD COLUMN {col} {tipo}"))
+                    columna = md.tables[tabla].c[col]
+                    tipo = columna.type.compile(eng.dialect)
+                    ref = "".join(f" REFERENCES {f.column.table.name}(id)" for f in columna.foreign_keys)
+                    c.execute(text(f"ALTER TABLE {tabla} ADD COLUMN {col} {tipo}{ref}"))
+    with eng.begin() as c:
+        c.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_inspecciones_ot ON inspecciones (ot_id)"))
+        if eng.url.get_backend_name() == "postgresql":  # dos OT pueden coincidir en trabajador, equipo y fecha
+            c.execute(text("ALTER TABLE inspecciones DROP CONSTRAINT IF EXISTS uq_inspecciones"))
 
 
 def blindar(eng):
@@ -318,6 +336,8 @@ def _sembrar_prueba(c):
     df["inspector_id"] = df.pop("dni").map(_ids(c, inspectores, "dni"))
     df["equipo_id"] = df.pop("equipo").map(_ids(c, equipos, "codigo"))
     df["fecha_limite"] = df["fecha_limite"].map(lambda v: limites[v].isoformat())
+    c.execute(ots.insert(), df.assign(activo=True).to_dict("records"))
+    df["ot_id"] = df.pop("numero").map(_ids(c, ots, "numero"))
     df["estado"], df["creada_por"] = "Pendiente", "datos de prueba"
     c.execute(inspecciones.insert(), df.to_dict("records"))
 

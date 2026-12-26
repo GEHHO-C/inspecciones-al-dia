@@ -151,7 +151,9 @@ def confirmar_descartar():
 
 # ---------- página ----------
 st.header(f"{d['codigo']} · {d['equipo']}", anchor=False)
-st.caption(f"{d['plantilla']} · Fecha límite: {vista.fecha(d['fecha_limite'])}")
+if vista.ot(d["ot"]):
+    st.markdown(f"**{vista.ot(d['ot'])}**")
+st.caption(f"{d['modelo']} · Fecha límite: {vista.fecha(d['fecha_limite'])}")
 
 for i, t in enumerate(d["tareas"], start=1):
     tid = t["tarea_id"]

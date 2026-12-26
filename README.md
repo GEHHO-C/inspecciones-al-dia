@@ -22,7 +22,12 @@ Además se cargan desde un archivo `.xlsx`; cada pestaña ofrece un ejemplo para
 | Inspectores | dni, nombre, puesto, empresa, activo | Agrega, o actualiza si el DNI existe |
 | Equipos | codigo, nombre, unidad, ubicacion, empresa, modelo, activo | Agrega, o actualiza si el código existe |
 | Checklist por modelo | modelo, orden, descripcion | Reemplaza el checklist de cada modelo del archivo; crea los que falten |
+| OT de la semana | ot, equipo, fecha_limite, dni, descripcion | Agrega, o actualiza si la OT existe para ese equipo |
 | Checklist de un equipo | orden, descripcion | Crea o reemplaza el checklist propio de ese equipo |
+
+Cada OT con trabajador crea una inspección con el checklist del modelo del equipo; sin trabajador, queda en espera. Si se
+corrige la OT, su inspección pendiente cambia también. Con borrador solo se puede cambiar la fecha o la descripción, y una
+realizada no cambia.
 
 En la base, los modelos son la tabla `plantillas`.
 Las columnas opcionales que no vengan en el archivo conservan el valor que ya tenían.

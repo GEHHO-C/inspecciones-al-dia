@@ -1,0 +1,6 @@
+dni,equipo,fecha_limite
+01234567,CAM-01,mes anterior
+01234567,CAM-01,este mes
+01234567,MON-01,este mes
+01234567,CAM-01,mes siguiente
+10000002,CAM-02,este mes
